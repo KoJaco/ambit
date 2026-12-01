@@ -185,7 +185,10 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 		}
 		// An out-of-scope file that a recorded change note covers (plumbing made for this node)
 		// is allowed and reported, so the change is on the record instead of invisible.
-		if id := coveringNote(notes, r.Path); id != "" {
+		// Only plumbing: a file owned by a shared node, or by no node. A note never lets a node
+		// edit another node's own files.
+		owner := idx.sharedOwnerOf(r.Path)
+		if id := coveringNote(notes, r.Path); id != "" && (owner != "" || !idx.ownedByAnyNode(r.Path)) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s is outside this node's scope but covered by change note %s", r.Path, id))
 			continue
 		}
@@ -194,7 +197,7 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 			v.Rule, v.Detail = r.Hits[0].Rule, r.Hits[0].Detail
 		}
 		rep.Violations = append(rep.Violations, v)
-		if owner := idx.sharedOwnerOf(r.Path); owner != "" {
+		if owner != "" {
 			rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope but owned by shared node %s: record a change note (record_change_note with paths, reason and serves) and it will be allowed", r.Path, owner))
 			continue
 		}
@@ -414,16 +417,12 @@ func (idx *Index) changeNotesFor(id NodeID) []LedgerRecord {
 	return out
 }
 
-// coveringNote returns the id of a change note whose paths include p (an exact path, or a glob).
+// coveringNote returns the id of a change note whose paths include p (exact paths only).
 func coveringNote(notes []LedgerRecord, p string) string {
 	p = toSlash(p)
 	for _, n := range notes {
 		for _, g := range n.Paths {
-			g = toSlash(g)
-			if g == p {
-				return n.ID
-			}
-			if ok, err := doublestar.Match(g, p); err == nil && ok {
+			if toSlash(g) == p {
 				return n.ID
 			}
 		}
@@ -431,7 +430,28 @@ func coveringNote(notes []LedgerRecord, p string) string {
 	return ""
 }
 
-// sharedOwnerOf returns the shared node (shared: true) whose implementation globs match p, or "".
+// ownedByAnyNode reports whether any node's implementation or scope globs match p. It takes
+// the lock itself: do not call it with idx.mu held.
+func (idx *Index) ownedByAnyNode(p string) bool {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	p = toSlash(p)
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil {
+			continue
+		}
+		for _, g := range EffectiveScope(n) {
+			if ok, err := doublestar.Match(toSlash(g), p); err == nil && ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sharedOwnerOf returns the shared node (takes the lock itself: do not call it with idx.mu
+// held), the one with shared: true, whose implementation globs match p, or "".
 func (idx *Index) sharedOwnerOf(p string) NodeID {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()

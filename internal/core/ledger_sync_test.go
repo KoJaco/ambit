@@ -107,3 +107,75 @@ func TestCheckDoneChangeNoteAllowsSharedManifest(t *testing.T) {
 		t.Fatalf("%+v", rep)
 	}
 }
+
+func TestChangeNotesAreExactPathsForPlumbingOnly(t *testing.T) {
+	idx, dir := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
+	mustCreate(t, idx, CreateInput{ID: "web", Name: "Web", Type: "service", Implementation: []string{"src/web/**"}})
+	mustCreate(t, idx, CreateInput{ID: "deps", Name: "Deps", Type: "service", Implementation: []string{"go.mod"}, NodeExtras: NodeExtras{Shared: true}})
+	for _, bad := range [][]string{{"**"}, {"src/**"}, {"../x"}, {"/etc/passwd"}, {".arch/nodes/api.json"}, {"go.{mod,sum}"}} {
+		if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerChangeNote, Paths: bad, Reason: "r", Serves: []NodeID{"api"}}); !errors.Is(err, ErrLedger) {
+			t.Errorf("paths %v must be rejected: %v", bad, err)
+		}
+	}
+	n, err := idx.AppendLedger(LedgerRecord{Kind: LedgerChangeNote, Paths: []string{"./go.mod", "src/web/main.go"}, Reason: "r", Serves: []NodeID{"api"}})
+	if err != nil || n.Paths[0] != "go.mod" {
+		t.Fatalf("paths are normalised: %+v %v", n, err)
+	}
+	wt := filepath.Join(t.TempDir(), "wt")
+	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
+	idx = reopen(t, dir)
+	writeFile(t, filepath.Join(wt, "go.mod"), "module x\n")
+	writeFile(t, filepath.Join(wt, "src", "web", "main.go"), "package web\n")
+	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
+	problems := strings.Join(rep.Problems, "\n")
+	if strings.Contains(problems, "go.mod") {
+		t.Fatalf("a shared manifest named in a note is allowed: %v", rep.Problems)
+	}
+	if !strings.Contains(problems, "src/web/main.go") {
+		t.Fatalf("a note must not let a node edit another node's files: %v", rep.Problems)
+	}
+	// A note that serves another node does not apply.
+	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "web"})
+	if !strings.Contains(strings.Join(rep.Problems, "\n"), "go.mod") {
+		t.Fatalf("notes are per served node: %v", rep.Problems)
+	}
+}
+
+func TestEdgeProofKeepsTheWorstResult(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "base", Name: "Base", Type: "service"})
+	mustCreate(t, idx, CreateInput{ID: "child", Name: "Child", Type: "service", DependsOn: []NodeID{"base"}})
+	rec, err := idx.RecordEdgeProof("base", "child", VerifyReport{NodeID: "child", Results: []VerifyResult{{Command: "a", Status: VerifyFailed}, {Command: "b", Status: VerifyNotRunnable}}}, "t")
+	if err != nil || rec.Result != VerifyFailed {
+		t.Fatalf("%+v %v", rec, err)
+	}
+}
+
+func TestStrayFieldsAreDroppedOnWrite(t *testing.T) {
+	idx, _ := ledgerNode(t, nil)
+	r, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityMinor, Text: "x", TextHashes: map[NodeID]string{"svc": "fake"}, From: "a", To: "b"})
+	if err != nil || r.TextHashes != nil || r.From != "" || r.To != "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
+func TestTextSyncClearsOnlyTheNodeWhoseTextChanged(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "a", Name: "A", Type: "service", Spec: "a-old"})
+	mustCreate(t, idx, CreateInput{ID: "b", Name: "B", Type: "service", Spec: "b-old"})
+	d, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerDecision, Question: "q", NodeID: "a", Affects: []NodeID{"b"}})
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerDecisionAnswer, Ref: d.ID, Answer: "x", By: "o", TextSync: true}); err != nil {
+		t.Fatal(err)
+	}
+	stale, _ := idx.TextStaleAll()
+	if len(stale["a"]) != 1 || len(stale["b"]) != 1 {
+		t.Fatalf("%v", stale)
+	}
+	spec := "a-new"
+	idx.Update("a", UpdateInput{Spec: &spec})
+	stale, _ = idx.TextStaleAll()
+	if len(stale["a"]) != 0 || len(stale["b"]) != 1 {
+		t.Fatalf("editing a clears only a: %v", stale)
+	}
+}

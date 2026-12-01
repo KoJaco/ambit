@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/KoJaco/ambit/internal/core"
 )
@@ -21,14 +22,16 @@ func cmdLedger(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, ledgerUsage)
 		return 1
 	}
+	known := map[string]bool{"kind": true, "node": true, "command": true, "result": true, "commit": true, "by": true, "severity": true, "text": true, "location": true, "verdict": true}
 	flags := map[string]string{}
 	for i := 1; i < len(args); i++ {
-		if len(args[i]) > 2 && args[i][:2] == "--" && i+1 < len(args) {
-			flags[args[i][2:]] = args[i+1]
+		name := strings.TrimPrefix(args[i], "--")
+		if strings.HasPrefix(args[i], "--") && known[name] && i+1 < len(args) {
+			flags[name] = args[i+1]
 			i++
 			continue
 		}
-		fmt.Fprint(stderr, ledgerUsage)
+		fmt.Fprintf(stderr, "ambit ledger: unknown or incomplete flag %q (flags take a separate value, not --flag=value)\n%s", args[i], ledgerUsage)
 		return 1
 	}
 	idx, err := core.Open(dir)
@@ -49,9 +52,19 @@ func cmdLedger(dir string, args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "post":
 		kind := core.LedgerKind(flags["kind"])
-		rec := core.LedgerRecord{Kind: kind, NodeID: core.NodeID(flags["node"]), By: flags["by"], Commit: flags["commit"]}
+		// Records posted from a shell are stamped "cli:" so a reader can tell them from evidence
+		// ambit produced itself (run_verify). Verify runs must name the commit they are about.
+		by := "cli:" + strings.TrimPrefix(flags["by"], "cli:")
+		if flags["by"] == "" {
+			by = "cli"
+		}
+		rec := core.LedgerRecord{Kind: kind, NodeID: core.NodeID(flags["node"]), By: by, Commit: flags["commit"]}
 		switch kind {
 		case core.LedgerVerifyRun:
+			if flags["commit"] == "" {
+				fmt.Fprintln(stderr, "ambit ledger: a verify_run must name the commit it ran against (--commit)")
+				return 1
+			}
 			rec.Command, rec.Result = flags["command"], flags["result"]
 		case core.LedgerFinding:
 			rec.Severity, rec.Text, rec.Location = flags["severity"], flags["text"], flags["location"]

@@ -47,13 +47,20 @@ It shows as `text_stale` in the node's ledger summary, as an advisory `text-stal
 (design-first and map-existing), as a warning at the top of the node's brief, in `GET /findings`
 (`text_stale`) and as an inbox row. It never blocks `done`.
 
+Known limits: the fingerprint includes every relationship contract the node is an endpoint of, so
+editing an unrelated edge contract also clears the debt; a rename does not carry the debt (ledger
+records are keyed by node id and are orphaned on rename); a `text_sync` answer has no explicit close
+(edit the text); a finding marks only its own node.
+
 ## Change notes and shared files
 
 `check_done` reports a changed file outside the node's scope as before, with two additions: if a
-`change_note` serving the node covers the path (an exact path or glob), the file is allowed and
-reported as a warning naming the note; and if the path is owned by a node with `shared: true`
-(manifests, lockfiles, wiring) the problem says to record a change note. A note does not widen
-scope for anything else.
+`change_note` serving the node names the path, and the path is owned by a node with `shared: true`
+or by no node, the file is allowed and reported as a warning naming the note; and if the path is
+owned by a shared node, the problem says to record a change note. A note never covers a file another
+non-shared node owns. Note paths are exact repo-relative files (no globs, no `..`, nothing absolute,
+nothing under `.arch/`; `./x` is stored as `x`). Notes are not tied to a branch or commit and do not
+expire, and `check_done` is advisory (it is not part of the done gate).
 
 ## Completion gate
 
@@ -84,7 +91,10 @@ verify_state, overrides, text_stale, edge_proofs}`; `verify_state` is `pass`, `f
 ## CLI
 
 `ambit ledger post --kind verify_run|finding|review ...` and `ambit ledger list [--node id]`. This
-is the only way to record a verify run ambit did not execute (CI). See the CI runbook.
+is the only way to record a verify run ambit did not execute (CI). Records from the CLI have `by`
+stamped `cli` or `cli:<by>` so a reader can tell them from runs ambit made itself; a `verify_run`
+must name `--commit`; unknown flags are rejected. Anyone with a shell can still post one: the
+ledger is evidence, not a security boundary. See the CI runbook.
 
 ## HTTP
 

@@ -533,7 +533,11 @@ func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 	if len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0 && len(blockers) == 0 && len(sum.TextStale) == 0 {
 		return
 	}
-	b.WriteString("Evidence status for this node (it cannot be done while any blocker below stands):\n")
+	if len(sum.OpenFindings) > 0 || len(sum.OpenDecisions) > 0 || len(blockers) > 0 {
+		b.WriteString("Evidence status for this node (it cannot be done while any blocker below stands):\n")
+	} else {
+		b.WriteString("Evidence status for this node:\n")
+	}
 	for _, f := range sum.OpenFindings {
 		loc := ""
 		if f.Location != "" {

@@ -164,6 +164,23 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, fmt.Errorf("%w: node %q does not exist", ErrLedger, a)
 		}
 	}
+	if !r.TextSync {
+		r.TextHashes = nil
+	}
+	if r.Kind != LedgerEdgeProof {
+		r.From, r.To = "", ""
+	}
+	if r.Kind == LedgerChangeNote {
+		// Notes name exact repo paths only: no globs, nothing absolute, nothing escaping the
+		// repo, nothing in the model. A note records a plumbing edit; it is not a scope grant.
+		for i, p := range r.Paths {
+			clean, err := cleanRelPath("change_note paths", p)
+			if err != nil || clean == "" || strings.ContainsAny(clean, "*?[]{}") || clean == ".arch" || strings.HasPrefix(clean, ".arch/") {
+				return r, fmt.Errorf("%w: change_note path %q must be an exact repo-relative file path (no globs, not under .arch)", ErrLedger, p)
+			}
+			r.Paths[i] = clean
+		}
+	}
 	if err := validateLedger(r); err != nil {
 		return r, err
 	}
@@ -791,16 +808,18 @@ func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by st
 	if len(rep.Results) == 0 {
 		return nil, nil
 	}
+	// The worst result wins: failed, then timeout, then not_runnable, then passed.
+	rank := map[string]int{VerifyPassed: 0, VerifyNotRunnable: 1, VerifyTimeout: 2, VerifyFailed: 3}
 	result := VerifyPassed
 	var cmds []string
 	for _, r := range rep.Results {
 		cmds = append(cmds, r.Command)
-		if r.Status != VerifyPassed {
+		if rank[r.Status] > rank[result] {
 			result = r.Status
 		}
 	}
 	commit, _ := revParseHead(rep.Dir)
-	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerEdgeProof, NodeID: dep, From: dependent, To: dep, By: by, Commit: commit, Command: strings.Join(cmds, " && "), Result: result})
+	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerEdgeProof, NodeID: dep, From: dependent, To: dep, By: by, Commit: commit, Command: strings.Join(cmds, "; "), Result: result})
 	if err != nil {
 		return nil, err
 	}
