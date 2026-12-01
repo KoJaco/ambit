@@ -230,3 +230,5 @@ func TestCheckDoneUnrelatedHistoryIsNotConfigured(t *testing.T) {
 		t.Fatalf("no shared history with trunk must not read as pass: %+v", rep)
 	}
 }
+
+func contextBG() context.Context { return context.Background() }

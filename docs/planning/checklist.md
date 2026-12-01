@@ -167,6 +167,14 @@ Done. [Stage](stages/00-foundation/README.md).
 - [x] **22.6** `startable` and `in_flight` on the build order.
 - [x] **22.7** Worktree deny-rule runbook note.
 
+## Stage 23: evidence ledger
+
+- [x] **23.1** Ledger store and schemas.
+- [x] **23.2** Completion gate with recorded human override.
+- [x] **23.3** MCP record and read tools; verify runs auto-recorded.
+- [x] **23.4** HTTP routes.
+- [x] **23.5** Brief lists open findings and decisions.
+
 ## Explicitly not v1
 
 From [`spec-v1.md`](spec-v1.md) Section 12. These stay unchecked on purpose. Building one

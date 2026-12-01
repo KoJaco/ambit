@@ -75,6 +75,14 @@ func patchNode(idx *core.Index) http.HandlerFunc {
 		if body.Status != nil {
 			status := core.Status(*body.Status)
 			in.Status = &status
+			if status == core.StatusDone {
+				// Done is gated by the ledger: open blockers or decisions refuse it unless the
+				// caller gives an override reason, which is recorded as evidence.
+				if err := idx.LedgerGate(id, body.Override, "ui"); err != nil {
+					writeAPIError(w, err)
+					return
+				}
+			}
 		}
 		if body.ParentID != nil {
 			parent := core.NodeID(*body.ParentID)
@@ -274,6 +282,8 @@ type createJSON struct {
 }
 
 type patchJSON struct {
+	// Override is a reason to mark the node done despite ledger blockers; it is recorded.
+	Override       string               `json:"override,omitempty"`
 	Name           *string              `json:"name"`
 	Type           *string              `json:"type"`
 	Status         *string              `json:"status"`

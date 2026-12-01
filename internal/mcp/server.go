@@ -124,6 +124,7 @@ func registerTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "check_dependents", Annotations: execAnnotations, Description: checkDependentsDescription}, env.handleCheckDependents)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "check_contract_sync", Annotations: readOnly, Description: checkContractSyncDescription}, env.handleCheckContractSync)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "set_part", Description: setPartDescription}, env.handleSetPart)
+	registerLedgerTools(srv, env)
 	if env.role == RoleArchitect {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "accept_proposal", Description: acceptProposalDescription}, env.handleAcceptProposal)
 	}

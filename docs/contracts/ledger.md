@@ -1,0 +1,71 @@
+# Contract: evidence ledger
+
+**Status:** stage 23. Decision: [`0018`](../decisions/0018-evidence-ledger.md).
+
+The ledger stores what is true about each node: reviews, findings, verify runs, owner
+decisions and out-of-scope changes. Ambit stores and shows evidence; it does not review.
+
+## Storage
+
+One immutable JSON file per record at `.arch/ledger/<node_id>/<id>.json`. Project-wide records
+(a decision with no node) live under `.arch/ledger/_project/`. The directory is committed, not
+gitignored. Records are never edited or deleted by ambit: parallel worktrees only add files, so
+git has nothing to conflict on. A finding is resolved by a new `finding_status` record.
+
+`id` is `<UTC time, microseconds>-<kind>-<8 hex>`; times are strictly increasing within a
+process, and records sort by `at` then `id`. Readers skip files they cannot parse or whose kind
+they do not know, so a newer schema never breaks an older reader.
+
+## Record
+
+```json
+{"schema":1,"id":"20261201T100000.000001Z-finding-ab12cd34","kind":"finding","node_id":"svc",
+ "at":"2026-12-01T10:00:00.000001Z","by":"reviewer-1","commit":"<sha>",
+ "severity":"blocker","location":"pay/refund.go:42","text":"double refund on retry"}
+```
+
+| kind | required | meaning |
+|---|---|---|
+| `review` | node_id, verdict (`approve`/`changes`/`blocker`), by | A review of the node at `commit`; optional `finding_ids`. |
+| `finding` | node_id, severity (`blocker`/`major`/`minor`), text | Something wrong. Optional `location` (path:line), `commit`. |
+| `finding_status` | ref (finding id), status (`open`/`resolved`/`waived`) | Latest wins. `waived` needs `reason`. |
+| `verify_run` | node_id, command, result (`passed`/`failed`/`timeout`/`not_runnable`/`not_configured`) | One command run at `commit`. Written by `run_verify` and `check_dependents`. |
+| `decision` | question | An owner decision that is open. `affects` lists nodes that cannot be done until it is answered. |
+| `decision_answer` | ref (decision id), answer | Answers a decision. |
+| `change_note` | paths, reason, serves | An out-of-scope change made for the nodes it serves (plumbing, manifests, wiring). |
+| `override` | node_id, reason, by | Written when a human marks a node done despite blockers. Not postable directly. |
+
+## Completion gate
+
+A node cannot be set `done` while its ledger shows any of:
+- an open `blocker` finding (major and minor do not block);
+- an unanswered `decision` that names the node (node_id or `affects`);
+- `review: required` (or risk high) and the latest review is not `approve`;
+- verify commands configured and any command's latest `verify_run` is not `passed` (`verify_state` is `not_run` or `fail`).
+
+The agent path (`update_node_status`) fails with the completion-gate error, listing the blocking
+record ids. The human path (`PATCH /nodes/{id}` with `status: done`) fails 409 with
+`error` naming them, unless the body carries `override: "<reason>"`: an `override` record holding
+the reason and the blockers it bypassed is written first, then the status changes. Other statuses
+are not gated by the ledger. An approving review is not tied to a commit yet; `commit` is recorded
+for the reader.
+
+## MCP tools
+
+Append-only and safe for subagents: `record_review`, `record_finding`, `resolve_finding`,
+`record_decision`, `answer_decision`, `record_change_note`. Read-only: `get_ledger(node_id?)`
+returns `{records, summary?}`. `run_verify` and `check_dependents` append `verify_run` records
+(`by` is the MCP session id). The brief for a node lists its open findings and decisions.
+
+`summary`: `{node_id, open_findings, open_decisions, latest_review?, approved, latest_verify,
+verify_state, overrides}`; `verify_state` is `pass`, `fail`, `not_run` or `not_configured`.
+
+## HTTP
+
+- `GET /ledger[?node=<id>]` returns `{records, summary?}`.
+- `GET /findings` returns `{findings, decisions}`: every open finding and unanswered decision.
+- `POST /ledger/{kind}` appends a record (`review`, `finding`, `finding_status`, `verify_run`,
+  `decision`, `decision_answer`, `change_note`) and returns it with 201; 400 on a bad record.
+- `PATCH /nodes/{id}` gains `override` (see the gate above).
+
+No SSE event yet: clients refetch after their own writes and when node events arrive.

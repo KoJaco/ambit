@@ -140,6 +140,9 @@ hard refresh.
 - **Get project constraints** — `GET /constraints` returns
   `{"constraints": [{"id","text","severity"}]}` in file order (`[]` when none).
 
+- **Ledger** — `GET /ledger[?node=]`, `GET /findings`, `POST /ledger/{kind}`; `PATCH /nodes/{id}`
+  with `status: "done"` returns 409 while the ledger blocks it unless the body has `override`.
+  See [`ledger.md`](ledger.md).
 - **Get the build order** — `GET /build-order` (optional `?scope=<nodeId>`, unknown id is 404;
   `?compact=true` and `?ready_only=true`) returns
   `{"scope"?, "order": [{"id","name","status","done","wave","class","depends_on","blocked_by",

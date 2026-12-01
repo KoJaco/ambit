@@ -79,6 +79,8 @@ func (idx *Index) Brief(id NodeID) (string, error) {
 		fmt.Fprintf(&b, "NOTE: a contract this node must honour changed after it was marked %s (git log -p .arch/ shows the change). Re-check the existing implementation against the contracts below before you continue.\n\n", n.Status)
 	}
 
+	idx.writeLedgerSection(&b, id)
+
 	allowed := EffectiveScope(n)
 	fmt.Fprintf(&b, "You may modify only files matching these globs:\n")
 	for _, g := range allowed {
@@ -516,4 +518,26 @@ func (idx *Index) writeBuildPlan(b *strings.Builder, n *Node) {
 		}
 		fmt.Fprintf(b, "\nThis node is a gate: %s wait for it. Report what you learn so they can be unblocked.\n", strings.Join(ids, ", "))
 	}
+}
+
+// writeLedgerSection lists what is still open on the node in the ledger, so an agent starts
+// from what is true: open findings, unanswered owner decisions and verify evidence that is
+// missing or failing. Nothing is written when the ledger has nothing open. Caller holds idx.mu.
+func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
+	sum, err := idx.ledgerSummaryLocked(id)
+	if err != nil || (len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0) {
+		return
+	}
+	b.WriteString("Open evidence recorded for this node (fix or resolve it; the node cannot be done while a blocker or decision is open):\n")
+	for _, f := range sum.OpenFindings {
+		loc := ""
+		if f.Location != "" {
+			loc = " at " + f.Location
+		}
+		fmt.Fprintf(b, "  - finding %s [%s]%s: %s\n", f.ID, f.Severity, loc, firstLine(f.Text))
+	}
+	for _, d := range sum.OpenDecisions {
+		fmt.Fprintf(b, "  - decision %s (unanswered, do not guess): %s\n", d.ID, firstLine(d.Question))
+	}
+	b.WriteByte('\n')
 }
