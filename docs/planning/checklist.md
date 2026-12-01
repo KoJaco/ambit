@@ -157,6 +157,16 @@ Done. [Stage](stages/00-foundation/README.md).
 - [x] **08.4** `npx @kojaco/ambit` detects the platform, downloads the binary, and caches it.
 - [x] **08.5** Release gate: the shim verifies a checksum before it runs a downloaded binary.
 
+## Stage 22: honest checks
+
+- [x] **22.1** Tri-state `state` on check_done, run_verify, check_dependents, check_deliverables.
+- [x] **22.2** check_done evidence level and opt-in `run_verify`.
+- [x] **22.3** Committed work on trunk is not_configured.
+- [x] **22.4** Zero declared deliverables is never pass.
+- [x] **22.5** `verify-runnable` lint rule.
+- [x] **22.6** `startable` and `in_flight` on the build order.
+- [x] **22.7** Worktree deny-rule runbook note.
+
 ## Explicitly not v1
 
 From [`spec-v1.md`](spec-v1.md) Section 12. These stay unchecked on purpose. Building one

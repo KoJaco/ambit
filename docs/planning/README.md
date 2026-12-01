@@ -60,6 +60,7 @@ Supporting:
 | [06 Agent interface](stages/06-agent-interface/README.md) | A harness can propose, brief, and report through MCP | 9 | In progress |
 | [07 Node presentation](stages/07-node-presentation/README.md) | Icons, colour, groups and summary nodes on the canvas | 10 | Built, pending browser review |
 | [08 Distribution](stages/08-distribution/README.md) | One binary, installed without a toolchain | 11 | Built, pending review |
+| [22 Honest checks](stages/22-honest-checks/README.md) | No check reports green when it checked nothing (stages 09-21 shipped via ADRs 0013-0017 and PRs #1-#29; not yet backfilled here) | audit-driven | In progress |
 
 ## Current status
 

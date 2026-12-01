@@ -145,7 +145,7 @@ hard refresh.
   `{"scope"?, "order": [{"id","name","status","done","wave","class","depends_on","blocked_by",
   "contract_changed"?,"gates"?,"gated_by"?,"human_gates"?: [{"index","kind","note"?,"cleared"}]}],
   "waves": [[id]], "cycles": [[id]], "unordered": [id], "externals": [{"id","name","status",
-  "human_gates"?}], "ready_now": [id], "max_parallel": n, "parallel_set": [id]}`. `class` is
+  "human_gates"?}], "ready_now": [id], "startable": [id], "in_flight": [id], "max_parallel": n, "parallel_set": [id]}`. `class` is
   `agent-parallel`, `needs-human` (an uncleared human gate) or `blocked`. Nodes with
   `external: true` are not in `order` or `waves` and never block. `ready_now` is the ordered
   nodes that are not blocked, done or external; `parallel_set` is a greedy packing of the `agent-parallel` ones among them into

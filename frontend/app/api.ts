@@ -420,6 +420,10 @@ export type BuildOrder = {
     unordered: string[];
     externals: ExternalItem[];
     ready_now: string[];
+    /** The part of ready_now an agent can start now (not in progress or in review). */
+    startable?: string[];
+    /** The part of ready_now already in progress or awaiting review. */
+    in_flight?: string[];
     max_parallel: number;
     parallel_set: string[];
 };

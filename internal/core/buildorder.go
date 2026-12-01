@@ -86,6 +86,8 @@ type CompactBuildOrder struct {
 	Unordered   []NodeID      `json:"unordered"`
 	Externals   []NodeID      `json:"externals"`
 	ReadyNow    []NodeID      `json:"ready_now"`
+	Startable   []NodeID      `json:"startable"`
+	InFlight    []NodeID      `json:"in_flight"`
 	MaxParallel int           `json:"max_parallel"`
 	ParallelSet []NodeID      `json:"parallel_set"`
 }
@@ -93,7 +95,7 @@ type CompactBuildOrder struct {
 // Compact reduces the result to a CompactBuildOrder.
 func (r BuildOrderResult) Compact() CompactBuildOrder {
 	c := CompactBuildOrder{Scope: r.Scope, Order: make([]CompactItem, 0, len(r.Order)), Waves: r.Waves, Cycles: r.Cycles,
-		Unordered: r.Unordered, Externals: []NodeID{}, ReadyNow: r.ReadyNow, MaxParallel: r.MaxParallel, ParallelSet: r.ParallelSet}
+		Unordered: r.Unordered, Externals: []NodeID{}, ReadyNow: r.ReadyNow, Startable: r.Startable, InFlight: r.InFlight, MaxParallel: r.MaxParallel, ParallelSet: r.ParallelSet}
 	for _, it := range r.Order {
 		c.Order = append(c.Order, CompactItem{ID: it.ID, Class: it.Class, Wave: it.Wave, Done: it.Done})
 	}
@@ -130,6 +132,12 @@ type BuildOrderResult struct {
 	Externals []ExternalItem `json:"externals"`
 	// ReadyNow lists the ordered nodes that are not blocked, not done and not external.
 	ReadyNow []NodeID `json:"ready_now"`
+	// Startable is the part of ReadyNow an agent can start now: agent-parallel class and not
+	// already started or awaiting review.
+	Startable []NodeID `json:"startable"`
+	// InFlight is the part of ReadyNow already in_progress or needs_review: work exists,
+	// do not start it again.
+	InFlight []NodeID `json:"in_flight"`
 	// MaxParallel is the size of ParallelSet: a greedy (model order) packing of ReadyNow
 	// into nodes whose implementation globs do not overlap, so they can be built at once.
 	MaxParallel int      `json:"max_parallel"`
@@ -170,7 +178,7 @@ func BuildOrderWith(idx *Index, opts BuildOrderOptions) (BuildOrderResult, error
 
 func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	res := BuildOrderResult{Scope: scope, Order: []BuildItem{}, Waves: [][]NodeID{}, Cycles: [][]NodeID{}, Unordered: []NodeID{},
-		Externals: []ExternalItem{}, ReadyNow: []NodeID{}, ParallelSet: []NodeID{}}
+		Externals: []ExternalItem{}, ReadyNow: []NodeID{}, Startable: []NodeID{}, InFlight: []NodeID{}, ParallelSet: []NodeID{}}
 	if scope != "" {
 		if _, ok := idx.Nodes[scope]; !ok {
 			return res, fmt.Errorf("%w: %q", ErrNotFound, scope)
@@ -294,6 +302,12 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	for _, it := range res.Order {
 		if !it.Done && it.Class != ClassBlocked {
 			res.ReadyNow = append(res.ReadyNow, it.ID)
+			switch {
+			case it.Status == StatusInProgress || it.Status == StatusNeedsReview:
+				res.InFlight = append(res.InFlight, it.ID)
+			case it.Class == ClassAgentParallel:
+				res.Startable = append(res.Startable, it.ID)
+			}
 		}
 	}
 	// Only nodes an agent can start unattended are packed; needs-human nodes stay in ready_now.
