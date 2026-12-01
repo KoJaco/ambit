@@ -530,7 +530,7 @@ func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 		return
 	}
 	blockers, _ := idx.ledgerBlockersLocked(id)
-	if len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0 && len(blockers) == 0 {
+	if len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0 && len(blockers) == 0 && len(sum.TextStale) == 0 {
 		return
 	}
 	b.WriteString("Evidence status for this node (it cannot be done while any blocker below stands):\n")
@@ -543,6 +543,9 @@ func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 	}
 	for _, d := range sum.OpenDecisions {
 		fmt.Fprintf(b, "  - decision %s (unanswered, do not guess): %s\n", d.ID, firstLine(d.Question))
+	}
+	if len(sum.TextStale) > 0 {
+		fmt.Fprintf(b, "  - WARNING: this node's spec or contract is out of date with a recorded finding or decision (%s). Do not trust it where it disagrees; the decision or finding wins. Read get_ledger, then propose the text update.\n", strings.Join(sum.TextStale, ", "))
 	}
 	for _, bl := range blockers {
 		if strings.HasPrefix(bl, "verify evidence") || strings.HasPrefix(bl, "review is required") {

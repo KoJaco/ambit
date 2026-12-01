@@ -55,6 +55,12 @@ describe("helpers", () => {
         expect(readyToMarkDone(rows)).toEqual(["b"]);
         expect(rows.find((r) => r.key === "review:a")).toMatchObject({ blockers: [expect.stringContaining("review is required")] });
     });
+    it("text out of date with the design is its own row, after findings", () => {
+        const plan = { order: [item({ id: "a", blocks_count: 2 })] };
+        const rows = buildInbox({ plan, findings: [finding("f", "a", "minor")], decisions: [], textStale: { a: ["rec1"] } });
+        expect(rows.map((r) => r.kind)).toEqual(["finding", "sync"]);
+        expect(rows[1]).toMatchObject({ nodeName: "A", recordIds: ["rec1"] });
+    });
     it("a done node is never a review row", () => {
         const plan = { order: [item({ id: "a", status: "needs_review", done: true })] };
         expect(buildInbox({ plan, findings: [], decisions: [] })).toEqual([]);

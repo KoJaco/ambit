@@ -38,6 +38,7 @@ type recordFindingIn struct {
 	Location string `json:"location,omitempty" jsonschema:"path:line, or a node or edge"`
 	Commit   string `json:"commit,omitempty" jsonschema:"the git commit the finding is about"`
 	By       string `json:"by,omitempty" jsonschema:"who found it"`
+	TextSync bool   `json:"text_sync,omitempty" jsonschema:"true when the node's spec or contract must change to match this finding: the node is marked text_stale until its text changes or the finding is closed"`
 }
 
 type resolveFindingIn struct {
@@ -59,6 +60,7 @@ type answerDecisionIn struct {
 	DecisionID string `json:"decision_id" jsonschema:"id of the decision"`
 	Answer     string `json:"answer" jsonschema:"the owner's answer"`
 	By         string `json:"by" jsonschema:"who answered"`
+	TextSync   bool   `json:"text_sync,omitempty" jsonschema:"true when the answer changes what a node's spec or contract should say (the decision's nodes become text_stale until their text changes)"`
 }
 
 type recordChangeNoteIn struct {
@@ -103,7 +105,7 @@ func (e *toolEnv) handleRecordReview(_ context.Context, _ *sdkmcp.CallToolReques
 }
 
 func (e *toolEnv) handleRecordFinding(_ context.Context, _ *sdkmcp.CallToolRequest, in recordFindingIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
-	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: core.NodeID(in.NodeID), Severity: in.Severity, Text: in.Text, Location: in.Location, Commit: in.Commit, By: in.By})
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: core.NodeID(in.NodeID), Severity: in.Severity, Text: in.Text, Location: in.Location, Commit: in.Commit, By: in.By, TextSync: in.TextSync})
 }
 
 func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequest, in resolveFindingIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
@@ -129,7 +131,7 @@ func (e *toolEnv) handleAnswerDecision(_ context.Context, _ *sdkmcp.CallToolRequ
 	if rec.Kind != core.LedgerDecision {
 		return nil, ledgerRecordOut{}, fmt.Errorf("%q is a %s record, not a decision", in.DecisionID, rec.Kind)
 	}
-	return e.appendOut(core.LedgerRecord{Kind: core.LedgerDecisionAnswer, NodeID: rec.NodeID, Ref: in.DecisionID, Answer: in.Answer, By: in.By})
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerDecisionAnswer, NodeID: rec.NodeID, Ref: in.DecisionID, Answer: in.Answer, By: in.By, TextSync: in.TextSync})
 }
 
 func (e *toolEnv) handleRecordChangeNote(_ context.Context, _ *sdkmcp.CallToolRequest, in recordChangeNoteIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
@@ -157,6 +159,49 @@ func (e *toolEnv) handleGetLedger(_ context.Context, _ *sdkmcp.CallToolRequest, 
 	return nil, out, nil
 }
 
+const getNodeRoundDescription = "One call for a work round on a node, instead of four: its brief, what the ledger says (open findings and decisions, latest review, verify state, text_stale, edge proofs), why done would be refused (done_blockers), and its build state (class, blocked_by, blocks_count). Read-only. " + ledgerGuidance
+
+type nodeRoundOut struct {
+	Brief        string             `json:"brief"`
+	Ledger       core.LedgerSummary `json:"ledger"`
+	DoneBlockers []string           `json:"done_blockers"`
+	Class        string             `json:"class,omitempty"`
+	BlockedBy    []core.NodeID      `json:"blocked_by,omitempty"`
+	BlocksCount  int                `json:"blocks_count"`
+	Ready        bool               `json:"ready"`
+}
+
+func (e *toolEnv) handleGetNodeRound(_ context.Context, _ *sdkmcp.CallToolRequest, in nodeCheckIn) (*sdkmcp.CallToolResult, nodeRoundOut, error) {
+	id := core.NodeID(in.NodeID)
+	brief, err := e.idx.Brief(id)
+	if err != nil {
+		return nil, nodeRoundOut{}, err
+	}
+	sum, err := e.idx.LedgerSummaryFor(id)
+	if err != nil {
+		return nil, nodeRoundOut{}, err
+	}
+	blockers, err := e.idx.DoneBlockersFor(id)
+	if err != nil {
+		return nil, nodeRoundOut{}, err
+	}
+	out := nodeRoundOut{Brief: brief, Ledger: sum, DoneBlockers: blockers}
+	if out.DoneBlockers == nil {
+		out.DoneBlockers = []string{}
+	}
+	if order, err := core.BuildOrder(e.idx, ""); err == nil {
+		for _, it := range order.Order {
+			if it.ID == id {
+				out.Class, out.BlockedBy, out.BlocksCount = it.Class, it.BlockedBy, it.BlocksCount
+			}
+		}
+		for _, r := range order.ReadyNow {
+			out.Ready = out.Ready || r == id
+		}
+	}
+	return nil, out, nil
+}
+
 func registerLedgerTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_review", Description: recordReviewDescription}, env.handleRecordReview)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_finding", Description: recordFindingDescription}, env.handleRecordFinding)
@@ -164,5 +209,6 @@ func registerLedgerTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_decision", Description: recordDecisionDescription}, env.handleRecordDecision)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "answer_decision", Description: answerDecisionDescription}, env.handleAnswerDecision)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_change_note", Description: recordChangeNoteDescription}, env.handleRecordChangeNote)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "get_node_round", Annotations: readOnly, Description: getNodeRoundDescription}, env.handleGetNodeRound)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "get_ledger", Annotations: readOnly, Description: getLedgerDescription}, env.handleGetLedger)
 }

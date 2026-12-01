@@ -30,6 +30,11 @@ export function NodeEvidence({ summary, records, error }: { summary?: LedgerSumm
     return (
         <div className="flex flex-col gap-3 text-sm">
             <p className={`text-xs ${verifyClass}`}>{VERIFY_LABEL[summary.verify_state]}</p>
+            {summary.text_stale && summary.text_stale.length > 0 ? (
+                <p role="status" className="text-xs font-medium text-destructive">
+                    This node&apos;s text disagrees with the design (ledger {summary.text_stale.join(", ")}). Update its spec or contract.
+                </p>
+            ) : null}
             <p className="text-xs text-muted-foreground">
                 {summary.latest_review ? `Latest review: ${summary.latest_review.verdict} by ${summary.latest_review.by ?? "unknown"}` : "No review recorded"}
                 {summary.overrides ? ` · overridden ${summary.overrides} time${summary.overrides === 1 ? "" : "s"}` : ""}
@@ -49,6 +54,16 @@ export function NodeEvidence({ summary, records, error }: { summary?: LedgerSumm
                     {summary.latest_verify.map((v) => (
                         <li key={v.command} className="break-words">
                             <code>{v.command}</code>: {v.result}
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+            {summary.edge_proofs && summary.edge_proofs.length > 0 ? (
+                <ul className="text-xs text-muted-foreground">
+                    {summary.edge_proofs.map((p) => (
+                        <li key={p.id} className="break-words">
+                            Edge {p.from} depends on this: {p.result}
+                            {p.commit ? ` at ${p.commit.slice(0, 7)}` : ""}
                         </li>
                     ))}
                 </ul>

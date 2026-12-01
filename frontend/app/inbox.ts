@@ -7,6 +7,7 @@ export type InboxRow =
     | { kind: "finding"; key: string; nodeId: string; nodeName: string; blocks: number; finding: LedgerFinding }
     | { kind: "decision"; key: string; nodeId: string; nodeName: string; blocks: number; decision: LedgerDecision }
     | { kind: "review"; key: string; nodeId: string; nodeName: string; blocks: number; item: BuildItem; blockers: string[] }
+    | { kind: "sync"; key: string; nodeId: string; nodeName: string; blocks: number; recordIds: string[] }
     | { kind: "gate"; key: string; nodeId: string; nodeName: string; blocks: number; gateIndex: number; gateKind: string; note?: string };
 
 export type InboxInput = {
@@ -15,14 +16,16 @@ export type InboxInput = {
     decisions: LedgerDecision[];
     // Why the server would refuse done, per node awaiting review (from GET /findings).
     doneBlockers?: Record<string, string[]>;
+    // Nodes whose spec or contract disagrees with a recorded finding or decision (GET /findings).
+    textStale?: Record<string, string[]>;
 };
 
 const SEVERITY_RANK: Record<string, number> = { blocker: 0, major: 1, minor: 2 };
-const KIND_RANK: Record<InboxRow["kind"], number> = { decision: 0, finding: 1, review: 2, gate: 3 };
+const KIND_RANK: Record<InboxRow["kind"], number> = { decision: 0, finding: 1, sync: 2, review: 3, gate: 4 };
 
 // Rows are ordered by how many unfinished nodes they hold up (most first), then by kind
 // (decisions, findings, reviews, gates), then blocker findings before lesser ones.
-export function buildInbox({ plan, findings, decisions, doneBlockers = {} }: InboxInput): InboxRow[] {
+export function buildInbox({ plan, findings, decisions, doneBlockers = {}, textStale = {} }: InboxInput): InboxRow[] {
     const items = new Map<string, BuildItem>();
     for (const it of plan?.order ?? []) items.set(it.id, it);
     const nameOf = (id: string) => items.get(id)?.name ?? id;
@@ -38,6 +41,9 @@ export function buildInbox({ plan, findings, decisions, doneBlockers = {} }: Inb
         const ids = [...new Set([...(d.node_id ? [d.node_id] : []), ...(d.affects ?? [])])];
         const id = ids[0] ?? "";
         rows.push({ kind: "decision", key: d.id, nodeId: id, nodeName: id ? nameOf(id) : "Project", blocks: Math.max(0, ...ids.map(blocksOf)), decision: d });
+    }
+    for (const [id, recordIds] of Object.entries(textStale)) {
+        rows.push({ kind: "sync", key: `sync:${id}`, nodeId: id, nodeName: nameOf(id), blocks: blocksOf(id), recordIds });
     }
     for (const it of plan?.order ?? []) {
         if (it.done) continue;

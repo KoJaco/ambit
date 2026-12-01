@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,9 @@ const (
 	LedgerDecisionAnswer LedgerKind = "decision_answer"
 	LedgerChangeNote     LedgerKind = "change_note"
 	LedgerOverride       LedgerKind = "override"
+	// LedgerEdgeProof records that a dependent's verify commands ran against its dependency:
+	// the proof belongs to the edge between two nodes, not to either one.
+	LedgerEdgeProof LedgerKind = "edge_proof"
 )
 
 // Review verdicts, finding severities and finding statuses.
@@ -95,11 +99,20 @@ type LedgerRecord struct {
 	Paths  []string `json:"paths,omitempty"`
 	Reason string   `json:"reason,omitempty"`
 	Serves []NodeID `json:"serves,omitempty"`
+	// TextSync (on a finding or a decision_answer) says the node's spec or contract must be
+	// updated to match: the node is text_stale until its text changes or the finding is closed.
+	TextSync bool `json:"text_sync,omitempty"`
+	// TextHashes is set by ambit when TextSync is: the text fingerprint of each affected node at
+	// record time. The node is stale while its fingerprint still equals it.
+	TextHashes map[NodeID]string `json:"text_hashes,omitempty"`
+	// edge_proof: the dependent (From) whose verify commands ran against its dependency (To).
+	From NodeID `json:"from,omitempty"`
+	To   NodeID `json:"to,omitempty"`
 }
 
 var ledgerKindOK = map[LedgerKind]bool{
 	LedgerReview: true, LedgerFinding: true, LedgerFindingStatus: true, LedgerVerifyRun: true,
-	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true,
+	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true, LedgerEdgeProof: true,
 }
 
 var ledgerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,199}$`)
@@ -154,6 +167,27 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if err := validateLedger(r); err != nil {
 		return r, err
 	}
+	if r.Kind == LedgerEdgeProof && (idx.Nodes[r.From] == nil || idx.Nodes[r.To] == nil) {
+		return r, fmt.Errorf("%w: edge_proof nodes must exist", ErrLedger)
+	}
+	if r.TextSync {
+		r.TextHashes = map[NodeID]string{}
+		targets := []NodeID{r.NodeID}
+		if r.Kind == LedgerDecisionAnswer {
+			if d, err := idx.findLedgerLocked(r.Ref); err == nil {
+				targets = append(targets, d.NodeID)
+				targets = append(targets, d.Affects...)
+			}
+		}
+		for _, t := range targets {
+			if t != "" && idx.Nodes[t] != nil {
+				r.TextHashes[t] = idx.textFingerprintLocked(idx.Nodes[t])
+			}
+		}
+		if len(r.TextHashes) == 0 {
+			return r, fmt.Errorf("%w: text_sync needs a node the text belongs to", ErrLedger)
+		}
+	}
 	var b [4]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return r, err
@@ -192,6 +226,9 @@ func ledgerNow() time.Time {
 }
 
 func validateLedger(r LedgerRecord) error {
+	if r.TextSync && r.Kind != LedgerFinding && r.Kind != LedgerDecisionAnswer {
+		return fmt.Errorf("%w: text_sync applies to findings and decision answers only", ErrLedger)
+	}
 	bad := func(format string, a ...any) error {
 		return fmt.Errorf("%w: %s", ErrLedger, fmt.Sprintf(format, a...))
 	}
@@ -255,6 +292,16 @@ func validateLedger(r LedgerRecord) error {
 		if len(r.Serves) == 0 {
 			return bad("change_note requires serves (the nodes the change is for)")
 		}
+	case LedgerEdgeProof:
+		if r.From == "" || r.To == "" || r.NodeID != r.To {
+			return bad("edge_proof requires from, to and node_id equal to to")
+		}
+		switch r.Result {
+		case VerifyPassed, VerifyFailed, VerifyTimeout, VerifyNotRunnable, CheckNotConfigured:
+		default:
+			return bad("edge_proof result must be passed, failed, timeout, not_runnable or not_configured")
+		}
+		return need("command", r.Command)
 	case LedgerOverride:
 		if r.NodeID == "" {
 			return bad("override requires node_id")
@@ -361,6 +408,11 @@ type LedgerSummary struct {
 	// node has no verify commands.
 	VerifyState string `json:"verify_state"`
 	Overrides   int    `json:"overrides"`
+	// TextStale lists the ids of ledger records saying this node's spec or contract must change
+	// and has not since (the node's text disagrees with the design). Empty when in sync.
+	TextStale []string `json:"text_stale"`
+	// EdgeProofs is the latest edge_proof per dependent of this node (From).
+	EdgeProofs []LedgerRecord `json:"edge_proofs"`
 }
 
 // LedgerSummaryFor computes the summary for a node.
@@ -371,7 +423,7 @@ func (idx *Index) LedgerSummaryFor(id NodeID) (LedgerSummary, error) {
 }
 
 func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
-	sum := LedgerSummary{NodeID: id, OpenFindings: []LedgerFindingView{}, OpenDecisions: []LedgerDecisionView{}, LatestVerify: []LedgerRecord{}}
+	sum := LedgerSummary{NodeID: id, OpenFindings: []LedgerFindingView{}, OpenDecisions: []LedgerDecisionView{}, LatestVerify: []LedgerRecord{}, TextStale: []string{}, EdgeProofs: []LedgerRecord{}}
 	all, err := idx.readLedgerLocked("")
 	if err != nil {
 		return sum, err
@@ -387,6 +439,7 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 		}
 	}
 	latest := map[string]LedgerRecord{}
+	edgeLatest := map[NodeID]LedgerRecord{}
 	var commands []string
 	for _, r := range all {
 		switch r.Kind {
@@ -428,7 +481,22 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 			if r.NodeID == id {
 				sum.Overrides++
 			}
+		case LedgerEdgeProof:
+			if r.To == id {
+				edgeLatest[r.From] = r
+			}
 		}
+	}
+	if n := idx.Nodes[id]; n != nil {
+		sum.TextStale = append(sum.TextStale, textStaleFrom(all, status, id, idx.textFingerprintLocked(n))...)
+	}
+	froms := make([]string, 0, len(edgeLatest))
+	for f := range edgeLatest {
+		froms = append(froms, string(f))
+	}
+	sort.Strings(froms)
+	for _, f := range froms {
+		sum.EdgeProofs = append(sum.EdgeProofs, edgeLatest[NodeID(f)])
 	}
 	sort.Strings(commands)
 	for _, c := range commands {
@@ -662,4 +730,89 @@ func (idx *Index) DoneBlockers() (map[NodeID][]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// textFingerprintLocked hashes what a node's text says: its spec and its contracts (own and
+// the relationships it is an endpoint of). It changes when either is edited.
+func (idx *Index) textFingerprintLocked(n *Node) string {
+	sum := sha256.Sum256([]byte(n.Spec + "\x00" + idx.contractFingerprint(n.ID, n.Contract)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// textStaleFrom lists the records that mark node id's text stale at fingerprint fp: text_sync
+// findings still open and text_sync decision answers, recorded when the text was exactly fp.
+func textStaleFrom(all []LedgerRecord, status map[string]string, id NodeID, fp string) []string {
+	var out []string
+	for _, r := range all {
+		if !r.TextSync || r.TextHashes[id] == "" || r.TextHashes[id] != fp {
+			continue
+		}
+		if r.Kind == LedgerFinding && (status[r.ID] == FindingResolved || status[r.ID] == FindingWaived) {
+			continue
+		}
+		out = append(out, r.ID)
+	}
+	return out
+}
+
+// TextStaleAll returns, for every node whose text is stale, the ledger records saying so.
+func (idx *Index) TextStaleAll() (map[NodeID][]string, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return idx.textStaleAllLocked()
+}
+
+func (idx *Index) textStaleAllLocked() (map[NodeID][]string, error) {
+	all, err := idx.readLedgerLocked("")
+	if err != nil {
+		return nil, err
+	}
+	status := map[string]string{}
+	for _, r := range all {
+		if r.Kind == LedgerFindingStatus {
+			status[r.Ref] = r.Status
+		}
+	}
+	out := map[NodeID][]string{}
+	for _, id := range idx.Order {
+		if n := idx.Nodes[id]; n != nil {
+			if ids := textStaleFrom(all, status, id, idx.textFingerprintLocked(n)); len(ids) > 0 {
+				out[id] = ids
+			}
+		}
+	}
+	return out, nil
+}
+
+// RecordEdgeProof records that the dependent's verify commands ran against dep (a dependency
+// of it): one edge_proof record with the combined result. A report with no results records
+// nothing. The proof is about the edge, so a cross-node breakage shows on the edge, not on one node.
+func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by string) (*LedgerRecord, error) {
+	if len(rep.Results) == 0 {
+		return nil, nil
+	}
+	result := VerifyPassed
+	var cmds []string
+	for _, r := range rep.Results {
+		cmds = append(cmds, r.Command)
+		if r.Status != VerifyPassed {
+			result = r.Status
+		}
+	}
+	commit, _ := revParseHead(rep.Dir)
+	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerEdgeProof, NodeID: dep, From: dependent, To: dep, By: by, Commit: commit, Command: strings.Join(cmds, " && "), Result: result})
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// DoneBlockersFor lists why node id cannot be marked done now (empty when nothing blocks it).
+func (idx *Index) DoneBlockersFor(id NodeID) ([]string, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if idx.Nodes[id] == nil {
+		return nil, fmt.Errorf("%w: %q", ErrNotFound, id)
+	}
+	return idx.ledgerBlockersLocked(id)
 }

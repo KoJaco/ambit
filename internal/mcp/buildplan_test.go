@@ -58,7 +58,7 @@ func TestReadOnlyToolsAreAnnotated(t *testing.T) {
 		"get_context": true, "check_scope": true, "get_graph": true, "list_proposals": true, "check_done": true,
 		"get_proposal": true, "wait_for_proposal": true, "list_icons": true, "check_drift": true, "get_build_order": true,
 		"get_started": true, "check_model": true, "check_deliverables": true,
-		"check_contract_sync": true, "get_ledger": true,
+		"check_contract_sync": true, "get_ledger": true, "get_node_round": true,
 	}
 	seen := 0
 	for _, tool := range res.Tools {

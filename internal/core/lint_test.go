@@ -51,7 +51,7 @@ func onlyRule(res LintResult, rule string) []LintFinding {
 }
 
 func TestLintRegistryRules(t *testing.T) {
-	if got := LintRuleIDs(); len(got) != 13 {
+	if got := LintRuleIDs(); len(got) != 14 {
 		t.Fatalf("%v", got)
 	}
 }

@@ -32,6 +32,7 @@ const (
 	RuleContractChanged    = "contract-changed"
 	RuleSharedManifest     = "shared-manifest"
 	RuleVerifyRunnable     = "verify-runnable"
+	RuleTextStale          = "text-stale"
 
 	// DefaultMaxDepth is the max-depth rule default (root nodes are depth 0).
 	DefaultMaxDepth = 3
@@ -149,6 +150,7 @@ var lintRules = []lintRule{
 	{RuleContractChanged, lintContractChanged},
 	{RuleSharedManifest, lintSharedManifest},
 	{RuleVerifyRunnable, lintVerifyRunnable},
+	{RuleTextStale, lintTextStale},
 }
 
 // LintRuleIDs lists the rule ids CheckModel knows, in report order.
@@ -507,6 +509,21 @@ func lintVerifyRunnable(idx *Index, _ LintSetting, emit func(LintFinding)) {
 			if reason := missingBinaryReason(idx.Dir, c); reason != "" {
 				emit(LintFinding{NodeID: id, Message: fmt.Sprintf("verify command %q is not runnable here: %s", c, reason)})
 			}
+		}
+	}
+}
+
+// lintTextStale flags nodes whose spec or contract the ledger says must change (a text_sync
+// finding or decision answer) and that have not changed since: the text disagrees with the
+// design, and agents will trust it.
+func lintTextStale(idx *Index, _ LintSetting, emit func(LintFinding)) {
+	stale, err := idx.textStaleAllLocked()
+	if err != nil {
+		return
+	}
+	for _, id := range idx.Order {
+		if ids := stale[id]; len(ids) > 0 {
+			emit(LintFinding{NodeID: id, Message: fmt.Sprintf("the text of %s disagrees with the design (see ledger %s): update its spec or contract", id, strings.Join(ids, ", "))})
 		}
 	}
 }

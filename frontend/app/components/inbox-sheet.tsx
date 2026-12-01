@@ -24,6 +24,7 @@ export function InboxSheet({
     const [findings, setFindings] = useState<LedgerFinding[]>([]);
     const [decisions, setDecisions] = useState<LedgerDecision[]>([]);
     const [doneBlockers, setDoneBlockers] = useState<Record<string, string[]>>({});
+    const [textStale, setTextStale] = useState<Record<string, string[]>>({});
     // Rows with an action in flight (buttons are disabled so a double click cannot append twice),
     // and rows whose done was refused by the gate (the only ones offered an override reason).
     const [pending, setPending] = useState<Set<string>>(new Set());
@@ -45,6 +46,7 @@ export function InboxSheet({
                 setFindings(f.findings);
                 setDecisions(f.decisions);
                 setDoneBlockers(f.done_blockers ?? {});
+                setTextStale(f.text_stale ?? {});
                 setError("");
                 setLoading(false);
             })
@@ -61,7 +63,7 @@ export function InboxSheet({
         return () => ac.abort();
     }, [load, version, reload]);
 
-    const rows = buildInbox({ plan, findings, decisions, doneBlockers });
+    const rows = buildInbox({ plan, findings, decisions, doneBlockers, textStale });
     const ready = readyToMarkDone(rows);
 
     // Runs one action for a row. Returns whether it worked. The row disappears on success, so
@@ -121,6 +123,7 @@ export function InboxSheet({
                     {row.kind === "decision" ? `Decision for ${label}` : null}
                     {row.kind === "review" ? `Needs review: ${label}` : null}
                     {row.kind === "gate" ? `Gate (${row.gateKind}) on ${label}` : null}
+                    {row.kind === "sync" ? `Text out of date: ${label}` : null}
                 </p>
                 {blocking ? <p className="text-xs text-muted-foreground">{blocking}</p> : null}
                 {row.kind === "finding" ? (
@@ -148,6 +151,11 @@ export function InboxSheet({
                             </button>
                         </div>
                     </>
+                ) : null}
+                {row.kind === "sync" ? (
+                    <p className="mt-1 text-xs break-words text-muted-foreground">
+                        A recorded finding or decision (ledger {row.recordIds.join(", ")}) says this node&apos;s spec or contract must change. It clears when the text is edited. Agents are warned not to trust it until then.
+                    </p>
                 ) : null}
                 {row.kind === "gate" ? (
                     <>

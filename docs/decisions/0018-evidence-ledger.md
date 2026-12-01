@@ -22,6 +22,9 @@ Source: `docs/planning/stages/22-honest-checks/audit-2026-12.md`. Checks never c
 - A human clicking done on a node with verify commands now needs passing verify records or an override. This is intended friction.
 - Repos gain a committed `.arch/ledger/` directory.
 
+6. Text that disagrees with the design is tracked, not guessed: a `text_sync` finding or answer fingerprints the affected nodes' text, and the debt clears only when that text changes or the finding is closed (stage 25).
+7. Cross-node proof is an `edge_proof` record on the dependency, written by `check_dependents`. It is shown, not gated (stage 25).
+
 ## Follow-ups
 - [ ] Tie approve reviews and verify runs to a commit and flag stale evidence.
 - [ ] SSE event for ledger changes.

@@ -14,6 +14,7 @@
     "contract-changed": "advisory",
     "shared-manifest": "advisory",
     "verify-runnable": "advisory",
+    "text-stale": "advisory",
     "edge-label": "advisory",
     "spec-present": "advisory"
   },

@@ -586,7 +586,7 @@ warnings}`. Same environment, timeout and trust rules as `run_verify`.
 
 `record_review`, `record_finding`, `resolve_finding`, `record_decision`, `answer_decision`,
 `record_change_note` (append-only, not read-only annotated, safe for subagents) and `get_ledger`
-(read-only). See [`ledger.md`](ledger.md). `update_node_status done` is refused while the ledger
+and `get_node_round` (read-only; the brief, ledger summary, done blockers and build state in one call). See [`ledger.md`](ledger.md). `update_node_status done` is refused while the ledger
 holds a blocker, an unanswered decision, a missing approve review (review-required or high risk)
 or missing passing verify evidence; the error lists the record ids. `run_verify` and
 `check_dependents` append `verify_run` records.

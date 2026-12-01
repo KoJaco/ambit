@@ -33,7 +33,27 @@ they do not know, so a newer schema never breaks an older reader.
 | `decision` | question | An owner decision that is open. `affects` lists nodes that cannot be done until it is answered. |
 | `decision_answer` | ref (decision id), answer | Answers a decision. |
 | `change_note` | paths, reason, serves | An out-of-scope change made for the nodes it serves (plumbing, manifests, wiring). |
+| `edge_proof` | from, to, node_id (= to), command, result | A dependent's (`from`) verify commands ran against its dependency (`to`). Written by `check_dependents`; shown on the dependency's summary (`edge_proofs`). |
 | `override` | node_id, reason, by | Written when a human marks a node done despite blockers. Not postable directly. |
+
+## Text out of date with the design (`text_sync`)
+
+A `finding` or `decision_answer` recorded with `text_sync: true` says the spec or contract of the
+node (for an answer: the decision's `node_id` and every `affects` node) must change. Ambit stores
+a fingerprint of each node's text (spec plus own and relationship contracts) in `text_hashes`. A
+node is `text_stale` while its fingerprint still equals one so recorded; editing the spec or a
+contract changes it and clears the debt, and closing the finding (resolved or waived) clears it too.
+It shows as `text_stale` in the node's ledger summary, as an advisory `text-stale` lint finding
+(design-first and map-existing), as a warning at the top of the node's brief, in `GET /findings`
+(`text_stale`) and as an inbox row. It never blocks `done`.
+
+## Change notes and shared files
+
+`check_done` reports a changed file outside the node's scope as before, with two additions: if a
+`change_note` serving the node covers the path (an exact path or glob), the file is allowed and
+reported as a warning naming the note; and if the path is owned by a node with `shared: true`
+(manifests, lockfiles, wiring) the problem says to record a change note. A note does not widen
+scope for anything else.
 
 ## Completion gate
 
@@ -52,13 +72,19 @@ for the reader.
 
 ## MCP tools
 
-Append-only and safe for subagents: `record_review`, `record_finding`, `resolve_finding`,
-`record_decision`, `answer_decision`, `record_change_note`. Read-only: `get_ledger(node_id?)`
-returns `{records, summary?}`. `run_verify` and `check_dependents` append `verify_run` records
+Append-only and safe for subagents: `record_review`, `record_finding` (optional `text_sync`),
+`resolve_finding`, `record_decision`, `answer_decision` (optional `text_sync`), `record_change_note`.
+Read-only: `get_ledger(node_id?)` returns `{records, summary?}`, and `get_node_round(node_id)` returns
+the brief, ledger summary, `done_blockers` and build state in one call. `run_verify` and `check_dependents` append `verify_run` records
 (`by` is the MCP session id). The brief for a node lists its open findings and decisions.
 
 `summary`: `{node_id, open_findings, open_decisions, latest_review?, approved, latest_verify,
-verify_state, overrides}`; `verify_state` is `pass`, `fail`, `not_run` or `not_configured`.
+verify_state, overrides, text_stale, edge_proofs}`; `verify_state` is `pass`, `fail`, `not_run` or `not_configured`.
+
+## CLI
+
+`ambit ledger post --kind verify_run|finding|review ...` and `ambit ledger list [--node id]`. This
+is the only way to record a verify run ambit did not execute (CI). See the CI runbook.
 
 ## HTTP
 

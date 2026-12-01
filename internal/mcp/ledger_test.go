@@ -88,3 +88,17 @@ func TestRecordToolsRejectBadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestGetNodeRoundAndTextSyncOverMCP(t *testing.T) {
+	s, idx, _ := planSession(t)
+	id := string(firstNode(t, idx))
+	callTool(t, s, "record_finding", map[string]any{"node_id": id, "severity": "blocker", "text": "contract says enqueue", "text_sync": true})
+	round := callTool(t, s, "get_node_round", map[string]any{"node_id": id})
+	led := round["ledger"].(map[string]any)
+	if len(led["open_findings"].([]any)) != 1 || len(led["text_stale"].([]any)) != 1 {
+		t.Fatalf("%v", led)
+	}
+	if len(round["done_blockers"].([]any)) == 0 || round["brief"] == "" {
+		t.Fatalf("%v", round)
+	}
+}

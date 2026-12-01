@@ -178,8 +178,15 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 	if err != nil {
 		return rep, err
 	}
+	notes := idx.changeNotesFor(opts.NodeID)
 	for _, r := range results {
 		if r.Kind != KindViolation {
+			continue
+		}
+		// An out-of-scope file that a recorded change note covers (plumbing made for this node)
+		// is allowed and reported, so the change is on the record instead of invisible.
+		if id := coveringNote(notes, r.Path); id != "" {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s is outside this node's scope but covered by change note %s", r.Path, id))
 			continue
 		}
 		v := DoneViolation{Path: r.Path}
@@ -187,6 +194,10 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 			v.Rule, v.Detail = r.Hits[0].Rule, r.Hits[0].Detail
 		}
 		rep.Violations = append(rep.Violations, v)
+		if owner := idx.sharedOwnerOf(r.Path); owner != "" {
+			rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope but owned by shared node %s: record a change note (record_change_note with paths, reason and serves) and it will be allowed", r.Path, owner))
+			continue
+		}
 		rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope (%s)", r.Path, v.Rule))
 	}
 
@@ -380,4 +391,61 @@ func revParseHead(dir string) (string, error) {
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+// changeNotesFor lists the change_note records that serve node id.
+func (idx *Index) changeNotesFor(id NodeID) []LedgerRecord {
+	all, err := idx.ReadLedger("")
+	if err != nil {
+		return nil
+	}
+	var out []LedgerRecord
+	for _, r := range all {
+		if r.Kind != LedgerChangeNote {
+			continue
+		}
+		for _, s := range r.Serves {
+			if s == id {
+				out = append(out, r)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// coveringNote returns the id of a change note whose paths include p (an exact path, or a glob).
+func coveringNote(notes []LedgerRecord, p string) string {
+	p = toSlash(p)
+	for _, n := range notes {
+		for _, g := range n.Paths {
+			g = toSlash(g)
+			if g == p {
+				return n.ID
+			}
+			if ok, err := doublestar.Match(g, p); err == nil && ok {
+				return n.ID
+			}
+		}
+	}
+	return ""
+}
+
+// sharedOwnerOf returns the shared node (shared: true) whose implementation globs match p, or "".
+func (idx *Index) sharedOwnerOf(p string) NodeID {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	p = toSlash(p)
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil || !n.Shared {
+			continue
+		}
+		for _, g := range n.Implementation {
+			if ok, err := doublestar.Match(toSlash(g), p); err == nil && ok {
+				return id
+			}
+		}
+	}
+	return ""
 }

@@ -183,6 +183,15 @@ Done. [Stage](stages/00-foundation/README.md).
 - [x] **24.4** Evidence section in the node inspector.
 - [ ] **24.5** Auto-accept rules for ledger-driven spec syncs (moves to stage 25 with sync debt).
 
+## Stage 25: sync debt, edges, CI
+
+- [x] **25.1** Text out of date with the design (`text_sync`, `text-stale` lint, brief, inbox).
+- [x] **25.2** Edge proofs from `check_dependents`.
+- [x] **25.3** Change notes and shared-manifest guidance in `check_done`.
+- [x] **25.4** `ambit ledger post|list` and CI runbook.
+- [x] **25.5** `get_node_round`.
+- [ ] **25.6** Second-project validation (needs a person).
+
 ## Explicitly not v1
 
 From [`spec-v1.md`](spec-v1.md) Section 12. These stay unchecked on purpose. Building one
