@@ -102,7 +102,7 @@ var ledgerKindOK = map[LedgerKind]bool{
 	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true,
 }
 
-var ledgerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+var ledgerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,199}$`)
 
 func (idx *Index) ledgerDir() string { return filepath.Join(idx.arch(), "ledger") }
 
@@ -113,9 +113,9 @@ func ledgerTarget(n NodeID) string {
 	return string(n)
 }
 
-// AppendLedger validates a record, assigns its id and time, and writes it as a new file. It
-// never overwrites. A node id must exist (a record for a deleted node stays readable on disk
-// but cannot be added).
+// AppendLedger validates a record, assigns its id and time, and writes it as a new file (ids
+// are time plus random bits, so a collision is not expected). A node id must exist; records
+// of a deleted node stay on disk and can still be closed by finding_status or decision_answer.
 func (idx *Index) AppendLedger(r LedgerRecord) (LedgerRecord, error) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
@@ -126,14 +126,29 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if !ledgerKindOK[r.Kind] {
 		return r, fmt.Errorf("%w: unknown kind %q", ErrLedger, r.Kind)
 	}
-	if r.NodeID != "" {
-		if !ledgerIDPattern.MatchString(string(r.NodeID)) || idx.Nodes[r.NodeID] == nil {
-			return r, fmt.Errorf("%w: %w: node %q", ErrLedger, ErrNotFound, r.NodeID)
+	switch r.Kind {
+	case LedgerFindingStatus, LedgerDecisionAnswer:
+		// These close an existing record, so they name it and take its node (the node may
+		// since have been deleted: the record must still be closable).
+		want := LedgerFinding
+		if r.Kind == LedgerDecisionAnswer {
+			want = LedgerDecision
+		}
+		ref, err := idx.findLedgerLocked(r.Ref)
+		if err != nil || ref.Kind != want {
+			return r, fmt.Errorf("%w: ref %q is not an existing %s record", ErrLedger, r.Ref, want)
+		}
+		r.NodeID = ref.NodeID
+	default:
+		if r.NodeID != "" {
+			if !ledgerIDPattern.MatchString(string(r.NodeID)) || idx.Nodes[r.NodeID] == nil {
+				return r, fmt.Errorf("%w: node %q does not exist", ErrLedger, r.NodeID)
+			}
 		}
 	}
 	for _, a := range append(append([]NodeID{}, r.Affects...), r.Serves...) {
 		if idx.Nodes[a] == nil {
-			return r, fmt.Errorf("%w: %w: node %q", ErrLedger, ErrNotFound, a)
+			return r, fmt.Errorf("%w: node %q does not exist", ErrLedger, a)
 		}
 	}
 	if err := validateLedger(r); err != nil {
@@ -421,27 +436,48 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 	}
 	sum.Approved = sum.LatestReview != nil && sum.LatestReview.Verdict == VerdictApprove
 	sum.VerifyState = CheckNotConfigured
-	if n := idx.Nodes[id]; n != nil && len(n.Verify) > 0 {
-		sum.VerifyState = CheckPass
-		for _, c := range n.Verify {
-			r, ok := latest[c]
-			switch {
-			case !ok:
-				if sum.VerifyState == CheckPass {
-					sum.VerifyState = CheckNotRun
-				}
-			case r.Result != VerifyPassed:
-				sum.VerifyState = CheckFail
-			}
-		}
+	if n := idx.Nodes[id]; n != nil {
+		sum.VerifyState = verifyStateFor(n.Verify, sum.LatestVerify)
 	}
 	return sum, nil
+}
+
+// verifyStateFor judges a verify command list against the latest recorded run per command:
+// pass when every command's latest run passed, fail when any latest run did not, not_run when
+// a command has no run, not_configured when there are no commands.
+func verifyStateFor(cmds []string, latest []LedgerRecord) string {
+	if len(cmds) == 0 {
+		return CheckNotConfigured
+	}
+	by := map[string]LedgerRecord{}
+	for _, r := range latest {
+		by[r.Command] = r
+	}
+	state := CheckPass
+	for _, c := range cmds {
+		r, ok := by[c]
+		switch {
+		case !ok:
+			if state == CheckPass {
+				state = CheckNotRun
+			}
+		case r.Result != VerifyPassed:
+			state = CheckFail
+		}
+	}
+	return state
 }
 
 // ledgerBlockersLocked lists why node id may not be marked done, from its ledger. Empty
 // means nothing in the ledger blocks it. Only blockers are listed: major and minor findings
 // are shown but do not block.
 func (idx *Index) ledgerBlockersLocked(id NodeID) ([]string, error) {
+	return idx.ledgerBlockersForLocked(id, idx.Nodes[id])
+}
+
+// ledgerBlockersForLocked is ledgerBlockersLocked judged against n (the node as it would be
+// after a pending update) rather than the stored node.
+func (idx *Index) ledgerBlockersForLocked(id NodeID, n *Node) ([]string, error) {
 	sum, err := idx.ledgerSummaryLocked(id)
 	if err != nil {
 		return nil, err
@@ -455,7 +491,6 @@ func (idx *Index) ledgerBlockersLocked(id NodeID) ([]string, error) {
 	for _, d := range sum.OpenDecisions {
 		out = append(out, fmt.Sprintf("unanswered decision %s: %s", d.ID, firstLine(d.Question)))
 	}
-	n := idx.Nodes[id]
 	if n != nil {
 		m := idx.activeMethodLocked()
 		if reviewRequiredFor(m, n) || n.Risk == RiskHigh {
@@ -463,8 +498,8 @@ func (idx *Index) ledgerBlockersLocked(id NodeID) ([]string, error) {
 				out = append(out, "review is required and the latest review is not an approve")
 			}
 		}
-		if len(n.Verify) > 0 && sum.VerifyState != CheckPass {
-			out = append(out, fmt.Sprintf("verify evidence is %s (every verify command needs a passing verify_run)", sum.VerifyState))
+		if state := verifyStateFor(n.Verify, sum.LatestVerify); len(n.Verify) > 0 && state != CheckPass {
+			out = append(out, fmt.Sprintf("verify evidence is %s (every verify command needs a passing verify_run; run run_verify)", state))
 		}
 	}
 	return out, nil
@@ -484,44 +519,53 @@ func firstLine(s string) string {
 // ErrLedgerGate marks a done refused because of the ledger.
 var ErrLedgerGate = errors.New("ledger gate")
 
-// LedgerGate is the human completion check: it returns ErrLedgerGate when the ledger blocks
-// marking id done, unless override names a reason, in which case an override record is
-// written first (the bypass is itself evidence) and nil is returned.
-func (idx *Index) LedgerGate(id NodeID, override, by string) error {
-	idx.mu.Lock()
-	defer idx.mu.Unlock()
-	return idx.ledgerGateLocked(id, override, by)
-}
-
-func (idx *Index) ledgerGateLocked(id NodeID, override, by string) error {
-	if idx.Nodes[id] == nil {
-		return fmt.Errorf("%w: %q", ErrNotFound, id)
-	}
-	blockers, err := idx.ledgerBlockersLocked(id)
-	if err != nil || len(blockers) == 0 {
-		return err
-	}
-	if strings.TrimSpace(override) == "" {
-		return fmt.Errorf("%w: node %q cannot be done: %s; pass override with a reason to record it and proceed", ErrLedgerGate, id, strings.Join(blockers, "; "))
-	}
-	_, err = idx.appendLedgerLocked(LedgerRecord{Kind: LedgerOverride, NodeID: id, By: by, Reason: override, Text: strings.Join(blockers, "; ")})
-	return err
-}
-
-// SetStatusWithLedger sets a status for a human caller. Moving to done goes through
-// LedgerGate; other statuses pass through.
-func (idx *Index) SetStatusWithLedger(id NodeID, status Status, override, by string) error {
+// UpdateGated applies an update for a human caller (HTTP). A change of status to done from
+// another status is judged against the node as it will be after the update (so a request that
+// also edits verify, review or risk is checked against the new values): while the ledger holds
+// blockers it fails with ErrLedgerGate unless override gives a reason. The override record is
+// written only after the update succeeded, all under one lock. An update that leaves a done
+// node done is never gated.
+func (idx *Index) UpdateGated(id NodeID, in UpdateInput, override, by string) error {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 	if err := idx.reload(); err != nil {
 		return err
 	}
-	if status == StatusDone {
-		if err := idx.ledgerGateLocked(id, override, by); err != nil {
-			return err
+	var blockers []string
+	if in.Status != nil && *in.Status == StatusDone {
+		n := idx.Nodes[id]
+		if n == nil {
+			return fmt.Errorf("%w: %q", ErrNotFound, id)
+		}
+		if n.Status != StatusDone {
+			next := *n
+			if in.Risk != nil {
+				next.Risk = *in.Risk
+			}
+			if in.Review != nil {
+				next.Review = *in.Review
+			}
+			if in.Verify != nil {
+				next.Verify = *in.Verify
+			}
+			var err error
+			if blockers, err = idx.ledgerBlockersForLocked(id, &next); err != nil {
+				return err
+			}
+			if len(blockers) > 0 && strings.TrimSpace(override) == "" {
+				return fmt.Errorf("%w: node %q cannot be done: %s; pass override with a reason to record it and proceed", ErrLedgerGate, id, strings.Join(blockers, "; "))
+			}
 		}
 	}
-	return idx.updateLocked(id, UpdateInput{Status: &status})
+	if err := idx.updateLocked(id, in); err != nil {
+		return err
+	}
+	if len(blockers) > 0 {
+		if _, err := idx.appendLedgerLocked(LedgerRecord{Kind: LedgerOverride, NodeID: id, By: by, Reason: override, Text: strings.Join(blockers, "; ")}); err != nil {
+			return fmt.Errorf("status was set but the override could not be recorded: %w", err)
+		}
+	}
+	return nil
 }
 
 // RecordVerifyRun appends one verify_run record per command result in rep, so verify
@@ -546,6 +590,10 @@ func (idx *Index) RecordVerifyRun(rep VerifyReport, by string) ([]LedgerRecord, 
 func (idx *Index) FindLedger(id string) (LedgerRecord, error) {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
+	return idx.findLedgerLocked(id)
+}
+
+func (idx *Index) findLedgerLocked(id string) (LedgerRecord, error) {
 	all, err := idx.readLedgerLocked("")
 	if err != nil {
 		return LedgerRecord{}, err
@@ -581,11 +629,11 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 	for _, r := range all {
 		switch r.Kind {
 		case LedgerFinding:
-			if cur := status[r.ID]; cur == "" || cur == FindingOpen {
+			if cur := status[r.ID]; (cur == "" || cur == FindingOpen) && idx.Nodes[r.NodeID] != nil {
 				f = append(f, LedgerFindingView{LedgerRecord: r, Current: FindingOpen})
 			}
 		case LedgerDecision:
-			if _, ok := answered[r.ID]; !ok {
+			if _, ok := answered[r.ID]; !ok && (r.NodeID == "" || idx.Nodes[r.NodeID] != nil) {
 				d = append(d, LedgerDecisionView{LedgerRecord: r})
 			}
 		}

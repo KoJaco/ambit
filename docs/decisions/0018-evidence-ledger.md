@@ -27,6 +27,10 @@ Source: `docs/planning/stages/22-honest-checks/audit-2026-12.md`. Checks never c
 - [ ] SSE event for ledger changes.
 - [ ] Cap or archive old verify_run records.
 
+- [ ] Read cost: cache or index the ledger instead of parsing every file under the model lock.
+- [ ] Gate `create_node` with status done (proposal and POST /nodes).
+- [ ] Frontend: show the 409 text on save and offer an override (stage 24).
+
 ## References
 - [`docs/contracts/ledger.md`](../contracts/ledger.md)
 - ADR 0015 (completion policy), 0017 (auto-accept audit)

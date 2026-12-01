@@ -520,15 +520,20 @@ func (idx *Index) writeBuildPlan(b *strings.Builder, n *Node) {
 	}
 }
 
-// writeLedgerSection lists what is still open on the node in the ledger, so an agent starts
-// from what is true: open findings, unanswered owner decisions and verify evidence that is
-// missing or failing. Nothing is written when the ledger has nothing open. Caller holds idx.mu.
+// writeLedgerSection says what is still open on the node in the ledger, so an agent starts
+// from what is true: open findings, unanswered owner decisions, and why done would be refused
+// for lack of verify or review evidence. Nothing is written when nothing blocks. Caller holds
+// idx.mu.
 func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 	sum, err := idx.ledgerSummaryLocked(id)
-	if err != nil || (len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0) {
+	if err != nil {
 		return
 	}
-	b.WriteString("Open evidence recorded for this node (fix or resolve it; the node cannot be done while a blocker or decision is open):\n")
+	blockers, _ := idx.ledgerBlockersLocked(id)
+	if len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0 && len(blockers) == 0 {
+		return
+	}
+	b.WriteString("Evidence status for this node (it cannot be done while any blocker below stands):\n")
 	for _, f := range sum.OpenFindings {
 		loc := ""
 		if f.Location != "" {
@@ -538,6 +543,11 @@ func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 	}
 	for _, d := range sum.OpenDecisions {
 		fmt.Fprintf(b, "  - decision %s (unanswered, do not guess): %s\n", d.ID, firstLine(d.Question))
+	}
+	for _, bl := range blockers {
+		if strings.HasPrefix(bl, "verify evidence") || strings.HasPrefix(bl, "review is required") {
+			fmt.Fprintf(b, "  - %s\n", bl)
+		}
 	}
 	b.WriteByte('\n')
 }

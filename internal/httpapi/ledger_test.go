@@ -47,3 +47,32 @@ func TestLedgerHTTPAndDoneGate(t *testing.T) {
 		t.Fatalf("override not recorded: %s", body)
 	}
 }
+
+func TestPatchingADoneNodeIsNotGated(t *testing.T) {
+	idx, _ := newModel(t)
+	doJSON(t, idx, http.MethodPost, "/nodes", map[string]any{"id": "svc", "name": "Svc", "type": "service", "verify": []string{"true"}})
+	if c := doJSON(t, idx, http.MethodPatch, "/nodes/svc", map[string]any{"status": "done", "override": "legacy"}).Code; c != http.StatusOK {
+		t.Fatal(c)
+	}
+	// The UI sends status on every save. A node that is already done must stay editable.
+	if c := doJSON(t, idx, http.MethodPatch, "/nodes/svc", map[string]any{"status": "done", "name": "Renamed"}).Code; c != http.StatusOK {
+		t.Fatalf("saving a done node: %d", c)
+	}
+}
+
+func TestLedgerPostRefusesForgeableAndDanglingRecords(t *testing.T) {
+	idx, _ := newModel(t)
+	doJSON(t, idx, http.MethodPost, "/nodes", map[string]any{"id": "svc", "name": "Svc", "type": "service"})
+	for name, body := range map[string]map[string]any{
+		"verify_run":     {"node_id": "svc", "command": "true", "result": "passed"},
+		"finding_status": {"ref": "nope", "status": "resolved"},
+		"finding":        {"node_id": "../x", "severity": "minor", "text": "x"},
+	} {
+		if c := doJSON(t, idx, http.MethodPost, "/ledger/"+name, body).Code; c != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, c)
+		}
+	}
+	if c := doJSON(t, idx, http.MethodGet, "/ledger?node=..%2fx", nil).Code; c != http.StatusBadRequest {
+		t.Fatalf("traversal: %d", c)
+	}
+}

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -103,7 +104,7 @@ func TestDoneGateRefusesOpenBlockerAndDecision(t *testing.T) {
 	if !errors.Is(err, ErrCompletionGate) || !strings.Contains(err.Error(), f.ID) {
 		t.Fatalf("agent path: %v", err)
 	}
-	err = idx.SetStatusWithLedger("svc", StatusDone, "", "human")
+	err = humanDone(idx, "", "human")
 	if !errors.Is(err, ErrLedgerGate) || !strings.Contains(err.Error(), f.ID) {
 		t.Fatalf("human path: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestDoneGateRefusesOpenBlockerAndDecision(t *testing.T) {
 func TestHumanOverrideIsRecorded(t *testing.T) {
 	idx, _ := ledgerNode(t, nil)
 	idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityBlocker, Text: "x"})
-	if err := idx.SetStatusWithLedger("svc", StatusDone, "shipping hotfix, finding tracked in #12", "korij"); err != nil {
+	if err := humanDone(idx, "shipping hotfix, finding tracked in #12", "korij"); err != nil {
 		t.Fatal(err)
 	}
 	n, _ := idx.Node("svc")
@@ -160,13 +161,13 @@ func TestDoneGateNeedsPassingVerifyEvidence(t *testing.T) {
 func TestDoneGateFailedVerifyAndReviewRequirement(t *testing.T) {
 	idx, _ := ledgerNode(t, func(in *CreateInput) { in.Verify = []string{"true"}; in.Review = ReviewRequired })
 	idx.AppendLedger(LedgerRecord{Kind: LedgerVerifyRun, NodeID: "svc", Command: "true", Result: VerifyFailed})
-	err := idx.SetStatusWithLedger("svc", StatusDone, "", "h")
+	err := humanDone(idx, "", "h")
 	if !errors.Is(err, ErrLedgerGate) || !strings.Contains(err.Error(), "fail") || !strings.Contains(err.Error(), "review") {
 		t.Fatalf("%v", err)
 	}
 	idx.AppendLedger(LedgerRecord{Kind: LedgerVerifyRun, NodeID: "svc", Command: "true", Result: VerifyPassed})
 	idx.AppendLedger(LedgerRecord{Kind: LedgerReview, NodeID: "svc", Verdict: VerdictApprove, By: "reviewer", Commit: "abc"})
-	if err := idx.SetStatusWithLedger("svc", StatusDone, "", "h"); err != nil {
+	if err := humanDone(idx, "", "h"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -186,15 +187,103 @@ func TestLedgerSurvivesUnknownFieldsAndJunk(t *testing.T) {
 func TestBriefListsOpenEvidence(t *testing.T) {
 	idx, _ := ledgerNode(t, nil)
 	b, _ := idx.Brief("svc")
-	if strings.Contains(b, "Open evidence") {
-		t.Fatal("no section when nothing is open")
+	if strings.Contains(b, "Evidence status") {
+		t.Fatal("no section when nothing blocks")
 	}
 	f, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityBlocker, Text: "double refund", Location: "pay.go:9"})
 	d, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerDecision, Question: "retry model?", Affects: []NodeID{"svc"}})
 	b, _ = idx.Brief("svc")
-	for _, want := range []string{"Open evidence", f.ID, "pay.go:9", d.ID, "do not guess"} {
+	for _, want := range []string{"Evidence status", f.ID, "pay.go:9", d.ID, "do not guess"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("brief missing %q:\n%s", want, b)
 		}
+	}
+}
+
+func contextBG() context.Context { return context.Background() }
+
+func humanDone(idx *Index, override, by string) error {
+	done := StatusDone
+	return idx.UpdateGated("svc", UpdateInput{Status: &done}, override, by)
+}
+
+func TestUpdateGatedOnlyGatesRealTransitionAndJudgesNewSettings(t *testing.T) {
+	idx, _ := ledgerNode(t, func(in *CreateInput) { in.Verify = []string{"true"}; in.Status = StatusDone })
+	// Already done: editing other fields is never gated, even with no verify evidence.
+	name := "Renamed"
+	if err := idx.UpdateGated("svc", UpdateInput{Name: &name, Status: ptr(StatusDone)}, "", "ui"); err != nil {
+		t.Fatalf("saving a done node: %v", err)
+	}
+	// Reopen, then going to done is judged against the verify list in the same request.
+	idx.Update("svc", UpdateInput{Status: ptr(StatusInProgress)})
+	if err := humanDone(idx, "", "ui"); !errors.Is(err, ErrLedgerGate) {
+		t.Fatalf("no verify evidence: %v", err)
+	}
+	none := []string{}
+	if err := idx.UpdateGated("svc", UpdateInput{Status: ptr(StatusDone), Verify: &none}, "", "ui"); err != nil {
+		t.Fatalf("clearing verify in the same request removes that blocker: %v", err)
+	}
+	idx.Update("svc", UpdateInput{Status: ptr(StatusInProgress)})
+	newCmd := []string{"echo new"}
+	idx.RecordVerifyRun(VerifyReport{NodeID: "svc", Results: []VerifyResult{{Command: "true", Status: VerifyPassed}}}, "t")
+	if err := idx.UpdateGated("svc", UpdateInput{Status: ptr(StatusDone), Verify: &newCmd}, "", "ui"); !errors.Is(err, ErrLedgerGate) {
+		t.Fatalf("a new unverified command must block: %v", err)
+	}
+}
+
+func TestOverrideNotRecordedWhenUpdateFails(t *testing.T) {
+	idx, _ := ledgerNode(t, nil)
+	idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityBlocker, Text: "x"})
+	badType := ""
+	err := idx.UpdateGated("svc", UpdateInput{Status: ptr(StatusDone), Type: &badType}, "because", "ui")
+	if err == nil {
+		t.Fatal("update should fail")
+	}
+	recs, _ := idx.ReadLedger("svc")
+	for _, r := range recs {
+		if r.Kind == LedgerOverride {
+			t.Fatalf("override recorded for a status change that did not happen: %+v", r)
+		}
+	}
+}
+
+func TestClosingRecordsValidatesRefAndSurvivesDeletedNode(t *testing.T) {
+	idx, _ := ledgerNode(t, nil)
+	f, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityMinor, Text: "x"})
+	d, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerDecision, Question: "q", Affects: []NodeID{"svc"}})
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFindingStatus, Ref: "nope", Status: FindingResolved}); !errors.Is(err, ErrLedger) {
+		t.Fatalf("dangling ref: %v", err)
+	}
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFindingStatus, Ref: d.ID, Status: FindingResolved}); !errors.Is(err, ErrLedger) {
+		t.Fatalf("ref of the wrong kind: %v", err)
+	}
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerDecisionAnswer, Ref: f.ID, Answer: "a"}); !errors.Is(err, ErrLedger) {
+		t.Fatalf("ref of the wrong kind: %v", err)
+	}
+	// A client-supplied node_id on a closing record is ignored: it takes the target's.
+	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFindingStatus, Ref: f.ID, Status: FindingResolved, NodeID: "elsewhere"})
+	if err != nil || rec.NodeID != "svc" {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if err := idx.Delete("svc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerDecisionAnswer, Ref: d.ID, Answer: "a", By: "o"}); err != nil {
+		t.Fatalf("a deleted node's decision must still be answerable: %v", err)
+	}
+	g, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, Severity: SeverityMinor, Text: "orphan"})
+	_ = g
+}
+
+func TestLongNodeIDsGetLedgerRecords(t *testing.T) {
+	idx, _ := planRepo(t)
+	long := strings.Repeat("a", 100)
+	mustCreate(t, idx, CreateInput{ID: NodeID(long[:60]), Name: "x", Type: "service"})
+	id, err := idx.Create(CreateInput{Name: strings.Repeat("word ", 30), Type: "service"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: id, Severity: SeverityMinor, Text: "x"}); err != nil {
+		t.Fatalf("id %q (%d chars): %v", id, len(id), err)
 	}
 }

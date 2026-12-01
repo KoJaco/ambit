@@ -75,14 +75,6 @@ func patchNode(idx *core.Index) http.HandlerFunc {
 		if body.Status != nil {
 			status := core.Status(*body.Status)
 			in.Status = &status
-			if status == core.StatusDone {
-				// Done is gated by the ledger: open blockers or decisions refuse it unless the
-				// caller gives an override reason, which is recorded as evidence.
-				if err := idx.LedgerGate(id, body.Override, "ui"); err != nil {
-					writeAPIError(w, err)
-					return
-				}
-			}
 		}
 		if body.ParentID != nil {
 			parent := core.NodeID(*body.ParentID)
@@ -100,7 +92,8 @@ func patchNode(idx *core.Index) http.HandlerFunc {
 			}
 			in.DependsOn = &deps
 		}
-		if err := idx.Update(id, in); err != nil {
+		// Moving a node to done is gated by the ledger; see UpdateGated.
+		if err := idx.UpdateGated(id, in, body.Override, "ui"); err != nil {
 			writeAPIError(w, err)
 			return
 		}

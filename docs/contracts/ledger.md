@@ -64,8 +64,26 @@ verify_state, overrides}`; `verify_state` is `pass`, `fail`, `not_run` or `not_c
 
 - `GET /ledger[?node=<id>]` returns `{records, summary?}`.
 - `GET /findings` returns `{findings, decisions}`: every open finding and unanswered decision.
-- `POST /ledger/{kind}` appends a record (`review`, `finding`, `finding_status`, `verify_run`,
-  `decision`, `decision_answer`, `change_note`) and returns it with 201; 400 on a bad record.
+- `POST /ledger/{kind}` appends a record (`review`, `finding`, `finding_status`,
+  `decision`, `decision_answer`, `change_note`; not `verify_run`, which only `run_verify` and
+  `check_dependents` write, and not `override`) and returns it with 201; 400 on a bad record.
 - `PATCH /nodes/{id}` gains `override` (see the gate above).
+
+`finding_status` and `decision_answer` must name an existing finding or decision (`ref`) and take
+its node, so a deleted node's items can still be closed (and are left out of `GET /findings`).
+A node id recreated after deletion inherits the old node's records.
+
+## Gate details and limits
+
+- `PATCH /nodes/{id}` judges a move to `done` against the node as it will be after the same
+  request (new `verify`, `review`, `risk`), under one lock, and writes the override record only
+  after the update succeeded. A node that is already `done` is never gated, so the UI's
+  save-with-status keeps working.
+- Not gated: `POST /nodes` and a proposal `create_node` with `status: done`, and anything that
+  edits `.arch/` files directly. The gate binds the two status paths only.
+- Anyone who can reach the local API can post a review or finding: this is evidence for a human
+  to read, not a security boundary.
+- Records are read from disk on every call (cost grows with the ledger; see ADR 0018). Ordering
+  across processes relies on wall-clock time.
 
 No SSE event yet: clients refetch after their own writes and when node events arrive.
