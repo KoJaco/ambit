@@ -249,3 +249,39 @@ func TestBuildOrderBlocksCountIsTransitive(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func blocksOf(t *testing.T, idx *Index) map[NodeID]int {
+	t.Helper()
+	res, err := BuildOrder(idx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[NodeID]int{}
+	for _, it := range res.Order {
+		got[it.ID] = it.BlocksCount
+	}
+	return got
+}
+
+func TestBlocksCountThroughContainerAndIgnoresDoneAndCycles(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "grp", Name: "Grp", Type: "container"})
+	mustCreate(t, idx, CreateInput{ID: "p1", Name: "P1", Type: "service", ParentID: "grp", Implementation: []string{"p1/**"}})
+	mustCreate(t, idx, CreateInput{ID: "p2", Name: "P2", Type: "service", ParentID: "grp", Implementation: []string{"p2/**"}})
+	mustCreate(t, idx, CreateInput{ID: "waiter", Name: "W", Type: "service", Implementation: []string{"w/**"}, DependsOn: []NodeID{"grp"}})
+	got := blocksOf(t, idx)
+	if got["p1"] != 1 || got["p2"] != 1 {
+		t.Fatalf("a dependency on a container waits on its children: %v", got)
+	}
+	// A done node waiting on an unfinished one is not counted as waiting.
+	mustCreate(t, idx, CreateInput{ID: "early", Name: "E", Type: "service", Implementation: []string{"e/**"}, DependsOn: []NodeID{"p1"}, Status: StatusDone})
+	if got := blocksOf(t, idx); got["p1"] != 1 {
+		t.Fatalf("done dependents are not waiting: %v", got)
+	}
+	// A done dependency in the middle of a chain cuts the count.
+	mustCreate(t, idx, CreateInput{ID: "mid", Name: "M", Type: "service", Implementation: []string{"m/**"}, Status: StatusDone})
+	mustCreate(t, idx, CreateInput{ID: "tail", Name: "T", Type: "service", Implementation: []string{"t/**"}, DependsOn: []NodeID{"mid"}})
+	if got := blocksOf(t, idx); got["mid"] != 0 || got["tail"] != 0 {
+		t.Fatalf("%v", got)
+	}
+}

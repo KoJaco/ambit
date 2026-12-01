@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"math/bits"
 	"sort"
 )
 
@@ -297,27 +298,49 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	for _, w := range res.Waves {
 		sort.Slice(w, func(i, j int) bool { return pos[w[i]] < pos[w[j]] })
 	}
-	// BlocksCount: follow BlockedBy edges backwards (BlockedBy lists only unfinished
-	// dependencies, so a finished node blocks nothing).
-	waiting := map[NodeID][]NodeID{}
-	for _, it := range res.Order {
-		for _, d := range it.BlockedBy {
-			waiting[d] = append(waiting[d], it.ID)
-		}
+	// BlocksCount: how many unfinished ordered nodes wait on each node, directly or through
+	// other waiting nodes. The edges are the ordering edges: a dependency on a container
+	// waits on the container's buildable targets. Finished nodes neither wait nor block, and
+	// nodes in a cycle are not in Order, so they are not counted. Order is topological, so one
+	// reverse pass over bitsets (O(edges * nodes / 64)) gives the transitive sets.
+	at := map[NodeID]int{}
+	for i, it := range res.Order {
+		at[it.ID] = i
 	}
-	for i := range res.Order {
-		seen := map[NodeID]bool{}
-		stack := append([]NodeID{}, waiting[res.Order[i].ID]...)
-		for len(stack) > 0 {
-			n := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			if seen[n] {
+	words := (len(res.Order) + 63) / 64
+	waiting := make([][]int, len(res.Order))
+	for j, it := range res.Order {
+		if it.Done {
+			continue
+		}
+		seen := map[int]bool{}
+		for _, d := range decl[it.ID] {
+			if idx.Nodes[d] == nil || idx.Nodes[d].External || done(d) {
 				continue
 			}
-			seen[n] = true
-			stack = append(stack, waiting[n]...)
+			for _, t := range g.targets(d) {
+				if i, ok := at[t]; ok && !res.Order[i].Done && i != j && !seen[i] {
+					seen[i] = true
+					waiting[i] = append(waiting[i], j)
+				}
+			}
 		}
-		res.Order[i].BlocksCount = len(seen)
+	}
+	reach := make([][]uint64, len(res.Order))
+	for i := len(res.Order) - 1; i >= 0; i-- {
+		set := make([]uint64, words)
+		for _, j := range waiting[i] {
+			set[j/64] |= 1 << (uint(j) % 64)
+			for w, v := range reach[j] {
+				set[w] |= v
+			}
+		}
+		n := 0
+		for _, v := range set {
+			n += bits.OnesCount64(v)
+		}
+		res.Order[i].BlocksCount = n
+		reach[i] = set
 	}
 	for _, b := range members {
 		if !processed[b] {

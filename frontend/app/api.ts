@@ -923,7 +923,8 @@ export function getLedger(nodeId: string, signal?: AbortSignal): Promise<{ recor
 }
 
 // Every open finding and unanswered decision in the project.
-export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[] }> {
+// done_blockers: for each node awaiting review, why the server would refuse done (absent = it would pass).
+export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[]; done_blockers: Record<string, string[]> }> {
     return send("/findings", { signal });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupNodesByType } from "./node-groups";
+import { filterByIdOrName, groupNodesByType } from "./node-groups";
 
 describe("groupNodesByType", () => {
     it("groups alphabetically with untyped last and sorts names inside", () => {
@@ -21,7 +21,6 @@ describe("groupNodesByType", () => {
     });
 });
 
-import { filterByIdOrName } from "./node-groups";
 describe("filterByIdOrName", () => {
     const items = [{ id: "pay-svc", name: "Payments" }, { id: "ui", name: "Web UI" }];
     it("matches id or name, case-insensitively", () => {

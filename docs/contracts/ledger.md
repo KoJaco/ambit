@@ -63,7 +63,7 @@ verify_state, overrides}`; `verify_state` is `pass`, `fail`, `not_run` or `not_c
 ## HTTP
 
 - `GET /ledger[?node=<id>]` returns `{records, summary?}`.
-- `GET /findings` returns `{findings, decisions}`: every open finding and unanswered decision.
+- `GET /findings` returns `{findings, decisions, done_blockers}`: every open finding and unanswered decision, and for each node awaiting review the reasons the done gate would refuse (absent = it would pass).
 - `POST /ledger/{kind}` appends a record (`review`, `finding`, `finding_status`,
   `decision`, `decision_answer`, `change_note`; not `verify_run`, which only `run_verify` and
   `check_dependents` write, and not `override`) and returns it with 201; 400 on a bad record.

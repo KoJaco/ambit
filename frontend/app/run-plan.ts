@@ -134,8 +134,9 @@ export function remainingGates(groups: GateGroup[]): number {
 }
 
 export function chipDescription(item: BuildItem, nameOf: (id: string) => string): string {
-    const parts = [item.name, CLASS_LABEL[item.class]];
+    const parts = [item.name, `id ${item.id}`, CLASS_LABEL[item.class]];
     if (item.done) parts.push("done");
+    else if ((item.blocks_count ?? 0) > 0) parts.push(`blocking ${item.blocks_count} node${item.blocks_count === 1 ? "" : "s"}`);
     if (item.blocked_by.length) parts.push(`blocked by ${item.blocked_by.map(nameOf).join(", ")}`);
     return parts.join(", ");
 }

@@ -640,3 +640,26 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 	}
 	return f, d, nil
 }
+
+// DoneBlockers lists, for every node awaiting review, why it cannot be marked done yet (the
+// same reasons the done gate gives). A node with no entry would pass the gate. It lets a client
+// show the gate's real answer instead of rebuilding it.
+func (idx *Index) DoneBlockers() (map[NodeID][]string, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	out := map[NodeID][]string{}
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil || n.Status != StatusNeedsReview {
+			continue
+		}
+		b, err := idx.ledgerBlockersLocked(id)
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > 0 {
+			out[id] = b
+		}
+	}
+	return out, nil
+}

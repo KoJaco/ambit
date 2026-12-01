@@ -76,3 +76,18 @@ func TestLedgerPostRefusesForgeableAndDanglingRecords(t *testing.T) {
 		t.Fatalf("traversal: %d", c)
 	}
 }
+
+func TestFindingsReportsTheDoneGatesRealAnswer(t *testing.T) {
+	idx, _ := newModel(t)
+	doJSON(t, idx, http.MethodPost, "/nodes", map[string]any{"id": "svc", "name": "Svc", "type": "service", "review": "required", "status": "needs_review"})
+	m := decodeMap(t, getJSON(t, idx, "/findings"))
+	b := m["done_blockers"].(map[string]any)
+	if len(b["svc"].([]any)) == 0 {
+		t.Fatalf("a review-required node without an approve review is blocked: %v", m)
+	}
+	doJSON(t, idx, http.MethodPost, "/ledger/review", map[string]any{"node_id": "svc", "verdict": "approve", "by": "ui"})
+	m = decodeMap(t, getJSON(t, idx, "/findings"))
+	if _, blocked := m["done_blockers"].(map[string]any)["svc"]; blocked {
+		t.Fatalf("approved node should pass: %v", m)
+	}
+}

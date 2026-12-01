@@ -19,7 +19,8 @@ export function evidenceSummary(s: LedgerSummary | undefined): string {
     return parts.join(" · ");
 }
 
-// True when the server's done gate would refuse because of the ledger (blocker, decision).
+// True when the ledger holds a blocker finding or an open decision, two of the reasons the server's
+// done gate refuses (it also needs an approve review and passing verify evidence: ask GET /findings).
 export function hasDoneBlockers(s: LedgerSummary | undefined): boolean {
     if (!s) return false;
     return s.open_findings.some((f) => f.severity === "blocker") || s.open_decisions.length > 0;

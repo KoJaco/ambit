@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuildItem, LedgerDecision, LedgerFinding } from "./api";
-import { blockingText, buildInbox, labelWithId, openBlockersByNode, readyToMarkDone } from "./inbox";
+import { blockingText, buildInbox, isGateRefusal, labelWithId, readyToMarkDone } from "./inbox";
 
 function item(over: Partial<BuildItem> & { id: string }): BuildItem {
     return { name: over.id.toUpperCase(), status: "in_progress", done: false, wave: 1, class: "agent-parallel", depends_on: [], blocked_by: [], blocks_count: 0, ...over };
@@ -49,15 +49,26 @@ describe("helpers", () => {
         expect(labelWithId("Payments", "pay-svc")).toBe("Payments (pay-svc)");
         expect(labelWithId("pay-svc", "pay-svc")).toBe("pay-svc");
     });
-    it("readyToMarkDone only lists review nodes with no blocker or decision", () => {
+    it("readyToMarkDone follows the server's done blockers, not a client copy of the gate", () => {
         const plan = { order: [item({ id: "a", status: "needs_review" }), item({ id: "b", status: "needs_review" })] };
-        const f = [finding("f1", "a", "blocker"), finding("f2", "b", "minor")];
-        const rows = buildInbox({ plan, findings: f, decisions: [] });
-        expect(readyToMarkDone(rows, openBlockersByNode(f, []))).toEqual(["b"]);
+        const rows = buildInbox({ plan, findings: [], decisions: [], doneBlockers: { a: ["review is required and the latest review is not an approve"] } });
+        expect(readyToMarkDone(rows)).toEqual(["b"]);
+        expect(rows.find((r) => r.key === "review:a")).toMatchObject({ blockers: [expect.stringContaining("review is required")] });
     });
-    it("openBlockersByNode counts decisions on every affected node once", () => {
-        const m = openBlockersByNode([], [{ ...decision("d", ["a", "b"]), node_id: "a" }]);
-        expect(m.get("a")).toBe(1);
-        expect(m.get("b")).toBe(1);
+    it("a done node is never a review row", () => {
+        const plan = { order: [item({ id: "a", status: "needs_review", done: true })] };
+        expect(buildInbox({ plan, findings: [], decisions: [] })).toEqual([]);
+    });
+    it("a decision counts its own node and every affected node", () => {
+        const plan = { order: [item({ id: "a", blocks_count: 2 }), item({ id: "b", blocks_count: 5 })] };
+        const [row] = buildInbox({ plan, findings: [], decisions: [{ ...decision("d", ["b"]), node_id: "a" }] });
+        expect(row).toMatchObject({ nodeId: "a", blocks: 5 });
+    });
+    it("labelWithId has no empty parentheses for a project-wide row", () => {
+        expect(labelWithId("Project", "")).toBe("Project");
+    });
+    it("isGateRefusal tells a refused done from other errors", () => {
+        expect(isGateRefusal('ledger gate: node "a" cannot be done: open blocker finding x')).toBe(true);
+        expect(isGateRefusal("request failed (500)")).toBe(false);
     });
 });

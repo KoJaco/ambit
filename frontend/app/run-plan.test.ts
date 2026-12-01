@@ -68,7 +68,7 @@ describe("withGateCleared", () => {
 
 describe("chipDescription", () => {
     it("includes class and blockers", () => {
-        expect(chipDescription(order.order[1], (id) => id.toUpperCase())).toBe("B, Blocked, blocked by A");
+        expect(chipDescription(order.order[1], (id) => id.toUpperCase())).toBe("B, id b, Blocked, blocked by A");
     });
 });
 

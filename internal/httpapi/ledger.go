@@ -36,6 +36,9 @@ func getLedger(idx *core.Index) http.HandlerFunc {
 type findingsBody struct {
 	Findings  []core.LedgerFindingView  `json:"findings"`
 	Decisions []core.LedgerDecisionView `json:"decisions"`
+	// DoneBlockers maps each node awaiting review to why done would be refused. A node
+	// missing from it would pass the gate.
+	DoneBlockers map[core.NodeID][]string `json:"done_blockers"`
 }
 
 // getFindings serves GET /findings: every open finding and unanswered decision, for the inbox.
@@ -46,7 +49,12 @@ func getFindings(idx *core.Index) http.HandlerFunc {
 			writeAPIError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, findingsBody{Findings: f, Decisions: d})
+		blockers, err := idx.DoneBlockers()
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, findingsBody{Findings: f, Decisions: d, DoneBlockers: blockers})
 	}
 }
 
