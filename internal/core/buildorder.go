@@ -46,6 +46,9 @@ type BuildItem struct {
 	GatedBy []NodeID `json:"gated_by,omitempty"`
 	// HumanGates is the node's human gates with their cleared state.
 	HumanGates []GateState `json:"human_gates,omitempty"`
+	// BlocksCount is how many unfinished nodes wait on this one, directly or through other
+	// waiting nodes. It is 0 for a done node.
+	BlocksCount int `json:"blocks_count"`
 }
 
 // ExternalItem is a node flagged external: outside the build, so not in order or waves.
@@ -293,6 +296,28 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	}
 	for _, w := range res.Waves {
 		sort.Slice(w, func(i, j int) bool { return pos[w[i]] < pos[w[j]] })
+	}
+	// BlocksCount: follow BlockedBy edges backwards (BlockedBy lists only unfinished
+	// dependencies, so a finished node blocks nothing).
+	waiting := map[NodeID][]NodeID{}
+	for _, it := range res.Order {
+		for _, d := range it.BlockedBy {
+			waiting[d] = append(waiting[d], it.ID)
+		}
+	}
+	for i := range res.Order {
+		seen := map[NodeID]bool{}
+		stack := append([]NodeID{}, waiting[res.Order[i].ID]...)
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if seen[n] {
+				continue
+			}
+			seen[n] = true
+			stack = append(stack, waiting[n]...)
+		}
+		res.Order[i].BlocksCount = len(seen)
 	}
 	for _, b := range members {
 		if !processed[b] {

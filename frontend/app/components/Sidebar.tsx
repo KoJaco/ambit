@@ -7,7 +7,7 @@ import { createNode as postNode, deleteNode, getLevel, getParts, getRelationship
 import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
 import { Collapsible } from "./collapsible";
-import { groupNodesByType } from "../node-groups";
+import { filterByIdOrName, groupNodesByType } from "../node-groups";
 import { nodeGlyphClass, resolveIconComponent, resolveNodeColor } from "../node-presentation";
 import { PartsPanel } from "./parts-panel";
 import { partSelection } from "../part-selection";
@@ -388,10 +388,23 @@ export function Sidebar({
     );
 }
 
-function NodeLinks({ items, currentId }: { items: Summary[]; currentId?: string }) {
-    if (items.length === 0) return <p className="text-xs text-foreground/50">None</p>;
+function NodeLinks({ items: all, currentId }: { items: Summary[]; currentId?: string }) {
+    const [query, setQuery] = useState("");
+    if (all.length === 0) return <p className="text-xs text-foreground/50">None</p>;
+    const items = filterByIdOrName(all, query);
     return (
         <div className="flex flex-col gap-3">
+            {all.length > 6 ? (
+                <input
+                    type="search"
+                    aria-label="Filter nodes by name or id"
+                    placeholder="Filter by name or id"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="min-h-8 w-full rounded-[10px] border border-border bg-background px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                />
+            ) : null}
+            {items.length === 0 ? <p className="text-xs text-foreground/50">No match</p> : null}
             {groupNodesByType(items).map((group) => (
                 <div key={group.type} role="group" aria-label={group.label}>
                     <h3 className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -419,6 +432,7 @@ function NodeLinks({ items, currentId }: { items: Summary[]; currentId?: string 
                                             <Icon className="size-3.5" strokeWidth={2} />
                                         </span>
                                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{item.id}</span>
                                     </Link>
                                 </li>
                             );

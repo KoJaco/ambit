@@ -62,6 +62,7 @@ Supporting:
 | [08 Distribution](stages/08-distribution/README.md) | One binary, installed without a toolchain | 11 | Built, pending review |
 | [22 Honest checks](stages/22-honest-checks/README.md) | No check reports green when it checked nothing (stages 09-21 shipped via ADRs 0013-0017 and PRs #1-#29; not yet backfilled here) | audit-driven | In progress |
 | [23 Evidence ledger](stages/23-ledger/README.md) | Evidence is durable, shared and read by the completion gate | audit-driven | In progress |
+| [24 Inbox](stages/24-inbox/README.md) | One front door for what waits on a person; ids beside names | audit-driven | In progress |
 
 ## Current status
 

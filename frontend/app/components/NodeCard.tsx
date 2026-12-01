@@ -120,6 +120,9 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                         <div className="truncate text-xs text-muted-foreground">
                             {data.type} · {statusLabel(data.status)}
                         </div>
+                        <div className="truncate font-mono text-[10px] text-muted-foreground" title="Node id">
+                            {id}
+                        </div>
                     </div>
                 </div>
                 {stacked ? (

@@ -175,6 +175,14 @@ Done. [Stage](stages/00-foundation/README.md).
 - [x] **23.4** HTTP routes.
 - [x] **23.5** Brief lists open findings and decisions.
 
+## Stage 24: human inbox
+
+- [x] **24.1** Ids beside names (cards, sidebar, run plan) and a sidebar filter on id or name.
+- [x] **24.2** Inbox sheet with "blocking N nodes" (`blocks_count` on the build order).
+- [x] **24.3** Actions in place: resolve or waive finding, answer decision, clear gate, mark done with override reason, bulk mark ready nodes done.
+- [x] **24.4** Evidence section in the node inspector.
+- [ ] **24.5** Auto-accept rules for ledger-driven spec syncs (moves to stage 25 with sync debt).
+
 ## Explicitly not v1
 
 From [`spec-v1.md`](spec-v1.md) Section 12. These stay unchecked on purpose. Building one

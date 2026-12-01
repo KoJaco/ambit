@@ -31,6 +31,7 @@ import {
 import { previewScope } from "../scope-preview";
 import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
+import { NodeEvidence, evidenceSummary, useNodeLedger } from "./node-evidence";
 import { PanelHeaderActions, RightRailPanel } from "./right-rail-panel";
 import { nodeSettingsSummary } from "../node-settings";
 import { INSPECTOR_CLOSE_REQUEST_EVENT, inspectorCloseAction, isInspectorDirty, restoreInspectorFocus, setInspectorDirty } from "../right-rail-state";
@@ -80,6 +81,9 @@ export default function NodeInspector({
     const [contractOpen, setContractOpen] = useState(false);
     const [dependsOpen, setDependsOpen] = useState(false);
     const [reviewOpen, setReviewOpen] = useState(false);
+    const [evidenceOpen, setEvidenceOpen] = useState(false);
+    // Refetched after a save or an outside change (refreshKey), so a recorded finding appears.
+    const ledger = useNodeLedger(nodeId, refreshKey);
     const [buildOrder, setBuildOrder] = useState<BuildOrder | null>(null);
     const [allNodes, setAllNodes] = useState<DependsOption[] | null>(null);
     const [presentationTouched, setPresentationTouched] = useState(false);
@@ -474,6 +478,16 @@ export default function NodeInspector({
                                 onChange={(next) => setNode({ ...node, ...next })}
                                 serverError={errorTarget === "review" ? error : null}
                             />
+                        </CollapsibleSection>
+                        <CollapsibleSection
+                            title="Evidence"
+                            id={`${reviewId}-evidence`}
+                            open={evidenceOpen}
+                            onToggle={() => setEvidenceOpen((open) => !open)}
+                            maxHeightClass="max-h-[60vh]"
+                            summary={<span className="text-xs text-muted-foreground">{evidenceSummary(ledger.data?.summary)}</span>}
+                        >
+                            <NodeEvidence summary={ledger.data?.summary} records={ledger.data?.records ?? []} error={ledger.error} />
                         </CollapsibleSection>
                         <CollapsibleSection
                             title="Appearance"

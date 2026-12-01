@@ -230,3 +230,22 @@ func TestCheckDoneUnrelatedHistoryIsNotConfigured(t *testing.T) {
 		t.Fatalf("no shared history with trunk must not read as pass: %+v", rep)
 	}
 }
+
+func TestBuildOrderBlocksCountIsTransitive(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "a", Name: "A", Type: "service", Implementation: []string{"a/**"}})
+	mustCreate(t, idx, CreateInput{ID: "b", Name: "B", Type: "service", Implementation: []string{"b/**"}, DependsOn: []NodeID{"a"}})
+	mustCreate(t, idx, CreateInput{ID: "c", Name: "C", Type: "service", Implementation: []string{"c/**"}, DependsOn: []NodeID{"b"}})
+	mustCreate(t, idx, CreateInput{ID: "d", Name: "D", Type: "service", Implementation: []string{"d/**"}, DependsOn: []NodeID{"a", "b"}})
+	res, err := BuildOrder(idx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[NodeID]int{}
+	for _, it := range res.Order {
+		got[it.ID] = it.BlocksCount
+	}
+	if got["a"] != 3 || got["b"] != 2 || got["c"] != 0 || got["d"] != 0 {
+		t.Fatalf("%v", got)
+	}
+}

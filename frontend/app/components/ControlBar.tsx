@@ -18,6 +18,7 @@ import {
     ScanSearchIcon,
     ScrollTextIcon,
     UndoIcon,
+    InboxIcon,
 } from "lucide-react";
 import { StructurePanel } from "./structure-panel";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -26,6 +27,7 @@ import { ProjectRulesSheet } from "./project-rules";
 import { MethodSheet } from "./method-sheet";
 import { ModelCheckSheet } from "./model-check-sheet";
 import { RunPlanSheet } from "./run-plan-sheet";
+import { InboxSheet } from "./inbox-sheet";
 import { ArchitectAcceptedSheet } from "./architect-accepted-sheet";
 import { StageControl } from "./stage-control";
 import { groupButtonLabel } from "../canvas-structure";
@@ -39,7 +41,7 @@ import {
 } from "../shortcuts";
 import styles from "./overlay.module.css";
 
-type Panel = "shortcuts" | "docs" | "rules" | "method" | "check" | "plan" | "accepted";
+type Panel = "shortcuts" | "docs" | "rules" | "method" | "check" | "plan" | "inbox" | "accepted";
 
 type ControlButtonConfig = {
     tool: ControlBarTool;
@@ -197,6 +199,7 @@ export function ControlBar({
     const methodButtonRef = useRef<HTMLButtonElement>(null);
     const checkButtonRef = useRef<HTMLButtonElement>(null);
     const planButtonRef = useRef<HTMLButtonElement>(null);
+    const inboxButtonRef = useRef<HTMLButtonElement>(null);
     const acceptedButtonRef = useRef<HTMLButtonElement>(null);
     const groupButtonRef = useRef<HTMLButtonElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
@@ -384,6 +387,15 @@ export function ControlBar({
                         <RouteIcon className="h-4 w-4" />
                     </BarButton>
                     <BarButton
+                        label="Inbox"
+                        tooltip="Inbox"
+                        buttonRef={inboxButtonRef}
+                        haspopup="dialog"
+                        onClick={() => openPanel("inbox", inboxButtonRef.current)}
+                    >
+                        <InboxIcon className="h-4 w-4" />
+                    </BarButton>
+                    <BarButton
                         label="Architect accepted"
                         tooltip="Architect accepted"
                         buttonRef={acceptedButtonRef}
@@ -455,6 +467,9 @@ export function ControlBar({
             {panel === "check" ? <ModelCheckSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} /> : null}
             {panel === "plan" ? (
                 <RunPlanSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
+            ) : null}
+            {panel === "inbox" ? (
+                <InboxSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
             ) : null}
             {panel === "accepted" ? (
                 <ArchitectAcceptedSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />

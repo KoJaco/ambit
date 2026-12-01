@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import type { BuildItem, LedgerDecision, LedgerFinding } from "./api";
+import { blockingText, buildInbox, labelWithId, openBlockersByNode, readyToMarkDone } from "./inbox";
+
+function item(over: Partial<BuildItem> & { id: string }): BuildItem {
+    return { name: over.id.toUpperCase(), status: "in_progress", done: false, wave: 1, class: "agent-parallel", depends_on: [], blocked_by: [], blocks_count: 0, ...over };
+}
+const finding = (id: string, node: string, severity: LedgerFinding["severity"]): LedgerFinding => ({ id, kind: "finding", node_id: node, at: "t", severity, text: id, current: "open" });
+const decision = (id: string, affects: string[]): LedgerDecision => ({ id, kind: "decision", at: "t", question: id, affects, answered: false });
+
+describe("buildInbox", () => {
+    const plan = {
+        order: [
+            item({ id: "a", blocks_count: 4, status: "needs_review" }),
+            item({ id: "b", blocks_count: 1, human_gates: [{ index: 0, kind: "credential", cleared: false }, { index: 1, kind: "phone", cleared: true }] }),
+            item({ id: "c", blocks_count: 0, done: true, human_gates: [{ index: 0, kind: "install", cleared: false }] }),
+        ],
+    };
+
+    it("orders by how many nodes a row holds up, then kind, then severity", () => {
+        const rows = buildInbox({ plan, findings: [finding("f-minor", "b", "minor"), finding("f-block", "b", "blocker")], decisions: [decision("d1", ["b"])] });
+        expect(rows.map((r) => r.key)).toEqual(["review:a", "d1", "f-block", "f-minor", "gate:b:0"]);
+    });
+
+    it("skips cleared gates and gates on done nodes", () => {
+        const keys = buildInbox({ plan, findings: [], decisions: [] }).map((r) => r.key);
+        expect(keys).not.toContain("gate:b:1");
+        expect(keys).not.toContain("gate:c:0");
+    });
+
+    it("falls back to the id when a node is not in the plan", () => {
+        const [row] = buildInbox({ plan: null, findings: [finding("f", "ghost", "major")], decisions: [] });
+        expect(row).toMatchObject({ nodeName: "ghost", blocks: 0 });
+    });
+
+    it("labels a project-wide decision", () => {
+        const [row] = buildInbox({ plan: null, findings: [], decisions: [{ ...decision("d", []), node_id: undefined }] });
+        expect(row).toMatchObject({ kind: "decision", nodeName: "Project" });
+    });
+});
+
+describe("helpers", () => {
+    it("blockingText", () => {
+        expect(blockingText(0)).toBe("");
+        expect(blockingText(1)).toBe("blocking 1 node");
+        expect(blockingText(3)).toBe("blocking 3 nodes");
+    });
+    it("labelWithId shows the id beside a different name", () => {
+        expect(labelWithId("Payments", "pay-svc")).toBe("Payments (pay-svc)");
+        expect(labelWithId("pay-svc", "pay-svc")).toBe("pay-svc");
+    });
+    it("readyToMarkDone only lists review nodes with no blocker or decision", () => {
+        const plan = { order: [item({ id: "a", status: "needs_review" }), item({ id: "b", status: "needs_review" })] };
+        const f = [finding("f1", "a", "blocker"), finding("f2", "b", "minor")];
+        const rows = buildInbox({ plan, findings: f, decisions: [] });
+        expect(readyToMarkDone(rows, openBlockersByNode(f, []))).toEqual(["b"]);
+    });
+    it("openBlockersByNode counts decisions on every affected node once", () => {
+        const m = openBlockersByNode([], [{ ...decision("d", ["a", "b"]), node_id: "a" }]);
+        expect(m.get("a")).toBe(1);
+        expect(m.get("b")).toBe(1);
+    });
+});

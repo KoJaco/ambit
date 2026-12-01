@@ -20,3 +20,16 @@ describe("groupNodesByType", () => {
         expect(groupNodesByType([])).toEqual([]);
     });
 });
+
+import { filterByIdOrName } from "./node-groups";
+describe("filterByIdOrName", () => {
+    const items = [{ id: "pay-svc", name: "Payments" }, { id: "ui", name: "Web UI" }];
+    it("matches id or name, case-insensitively", () => {
+        expect(filterByIdOrName(items, "PAY").map((i) => i.id)).toEqual(["pay-svc"]);
+        expect(filterByIdOrName(items, "web").map((i) => i.id)).toEqual(["ui"]);
+        expect(filterByIdOrName(items, "svc").map((i) => i.id)).toEqual(["pay-svc"]);
+    });
+    it("keeps everything for an empty query", () => {
+        expect(filterByIdOrName(items, "  ")).toHaveLength(2);
+    });
+});

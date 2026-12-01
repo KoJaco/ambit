@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 
 import { BotIcon, CheckIcon, LockIcon, UserIcon, type LucideIcon } from "lucide-react";
 import { getBuildOrder, putGate, type BuildClass, type BuildItem, type BuildOrder } from "../api";
 import { CLASS_LABEL, chipDescription, earlierWavesNote, gateRowLabel, groupGates, readyPills, remainingGates, summaryText, waveColumns, withGateCleared } from "../run-plan";
+import { blockingText } from "../inbox";
 import { Overlay } from "./overlay";
 import { CloseButton } from "./shortcuts-dialog";
 import { sheetButtonClass } from "./method-sheet";
@@ -23,7 +24,10 @@ function Chip({ item, ready, nameOf }: { item: BuildItem; ready: boolean; nameOf
             aria-label={chipDescription(item, nameOf)}
             className={`rounded-[14px] border bg-card p-2 text-sm ${CLASS_BORDER[item.class]} ${item.done ? "opacity-60" : ""} ${ready ? "ring-2 ring-primary" : ""}`}
         >
-            <p className={`break-words font-medium ${item.done ? "line-through" : ""}`}>{item.name}</p>
+            <p className={`break-words font-medium ${item.done ? "line-through" : ""}`}>
+                {item.name} <span className="font-mono text-[10px] font-normal text-muted-foreground">{item.id}</span>
+            </p>
+            {!item.done && (item.blocks_count ?? 0) > 0 ? <p className="text-xs text-muted-foreground">{blockingText(item.blocks_count ?? 0)}</p> : null}
             <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Icon aria-hidden className="size-3.5" />
                 {item.done ? "Done" : CLASS_LABEL[item.class]}
