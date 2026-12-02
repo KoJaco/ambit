@@ -273,7 +273,7 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 	idx.mu.Unlock()
 	verifyState, verifyDetail := CheckNotConfigured, "the node has no verify commands, so nothing proves it works"
 	if len(rep.Verify) > 0 {
-		verifyState, verifyDetail = CheckNotRun, "verify commands exist but were not run; call check_done with run_verify or run_verify separately"
+		verifyState, verifyDetail = CheckNotRun, "verify commands exist but were not run; call run_verify"
 		if opts.RunVerify {
 			vr, verr := RunVerify(context.Background(), idx, VerifyOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID, TimeoutS: opts.VerifyTimeoutS})
 			if verr != nil {
