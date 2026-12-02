@@ -1,7 +1,7 @@
 export type SidebarTab = "nodes" | "parts";
 
 /** Target tab for a key press on a tab, or null when the key is not tab navigation. Wraps around. */
-export function nextTab(current: SidebarTab, key: string, tabs: SidebarTab[]): SidebarTab | null {
+export function nextTab<T>(current: T, key: string, tabs: T[]): T | null {
     if (tabs.length === 0) return null;
     const i = Math.max(0, tabs.indexOf(current));
     switch (key) {

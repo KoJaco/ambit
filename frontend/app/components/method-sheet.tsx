@@ -15,7 +15,6 @@ export function MethodSheet({
     onClose,
     onChanged,
     onOpenCheck,
-    onOpenAccepted,
     returnFocusRef,
     version = 0,
 }: {
@@ -23,7 +22,6 @@ export function MethodSheet({
     // Called after a successful switch so the stage chip can refetch.
     onChanged: () => void;
     onOpenCheck: () => void;
-    onOpenAccepted?: () => void;
     returnFocusRef?: RefObject<HTMLElement | null>;
     // Changes when the model or config changed elsewhere; the sheet refetches.
     version?: number;
@@ -297,18 +295,6 @@ export function MethodSheet({
                             >
                                 Open model check
                             </button>
-                            {onOpenAccepted ? (
-                                <button
-                                    type="button"
-                                    className={`${sheetButtonClass} ml-2`}
-                                    onClick={() => {
-                                        onClose();
-                                        onOpenAccepted();
-                                    }}
-                                >
-                                    Architect accepted
-                                </button>
-                            ) : null}
                         </div>
                     </>
                 )}

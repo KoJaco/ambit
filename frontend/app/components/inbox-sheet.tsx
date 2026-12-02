@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { getBuildOrder, getFindings, postLedger, putGate, updateNode, type BuildOrder, type LedgerDecision, type LedgerFinding } from "../api";
-import { blockingText, buildInbox, isGateRefusal, labelWithId, readyToMarkDone, type InboxRow } from "../inbox";
+import { blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone, type InboxRow } from "../inbox";
+import { AcceptedNotice } from "./accepted-notice";
+import { Notice } from "./notice";
+import { RefreshButton } from "./refresh-button";
 import { Overlay } from "./overlay";
 import { CloseButton } from "./shortcuts-dialog";
 import { sheetButtonClass } from "./method-sheet";
@@ -116,8 +119,10 @@ export function InboxSheet({
         const err = rowError[row.key];
         const busy = pending.has(row.key);
         const headingId = `${titleId}-${row.key}`;
+        const refusal = err ? parseRefusal(err) : null;
         return (
-            <li key={row.key} aria-labelledby={headingId} className="rounded-[14px] border border-border bg-card p-3 text-sm">
+            <li key={row.key} aria-labelledby={headingId} className="rounded-[14px] border border-border bg-card p-3 text-sm shadow">
+                {blocking ? <p className="mb-1 text-xs font-semibold">{blocking.charAt(0).toUpperCase() + blocking.slice(1)}</p> : null}
                 <p id={headingId} className="break-words font-medium">
                     {row.kind === "finding" ? `Finding [${row.finding.severity}] on ${label}` : null}
                     {row.kind === "decision" ? `Decision for ${label}` : null}
@@ -125,10 +130,9 @@ export function InboxSheet({
                     {row.kind === "gate" ? `Gate (${row.gateKind}) on ${label}` : null}
                     {row.kind === "sync" ? `Text out of date: ${label}` : null}
                 </p>
-                {blocking ? <p className="text-xs text-muted-foreground">{blocking}</p> : null}
                 {row.kind === "finding" ? (
                     <>
-                        <p className="mt-1 break-words">{row.finding.text}</p>
+                        <p className="mt-1 break-words text-muted-foreground">{row.finding.text}</p>
                         {row.finding.location ? <p className="text-xs text-muted-foreground">{row.finding.location}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             <button type="button" aria-label={`Resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "resolved", by: "ui" }))}>
@@ -143,7 +147,7 @@ export function InboxSheet({
                 ) : null}
                 {row.kind === "decision" ? (
                     <>
-                        <p className="mt-1 break-words">{row.decision.question}</p>
+                        <p className="mt-1 break-words text-muted-foreground">{row.decision.question}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input aria-label={`Answer for ${label}`} className={inputClass} placeholder="Your answer" value={draft} onChange={(e) => setDraft(e.target.value)} />
                             <button type="button" aria-label={`Answer decision for ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "decision_answer", ref: row.decision.id, answer: draft.trim(), by: "ui" }))}>
@@ -153,13 +157,13 @@ export function InboxSheet({
                     </>
                 ) : null}
                 {row.kind === "sync" ? (
-                    <p className="mt-1 text-xs break-words text-muted-foreground">
+                    <p className="mt-1 break-words text-muted-foreground">
                         A recorded finding or decision (ledger {row.recordIds.join(", ")}) says this node&apos;s spec or contract must change. It clears when the text is edited. Agents are warned not to trust it until then.
                     </p>
                 ) : null}
                 {row.kind === "gate" ? (
                     <>
-                        {row.note ? <p className="mt-1 break-words">{row.note}</p> : null}
+                        {row.note ? <p className="mt-1 break-words text-muted-foreground">{row.note}</p> : null}
                         <div className="mt-2">
                             <button type="button" aria-label={`Mark ${row.gateKind} gate done on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => putGate(row.nodeId, row.gateIndex, true))}>
                                 Mark done
@@ -169,14 +173,14 @@ export function InboxSheet({
                 ) : null}
                 {row.kind === "review" ? (
                     <>
-                        {row.blockers.length > 0 ? (
-                            <ul className="mt-1 list-disc pl-5 text-xs text-muted-foreground">
-                                {row.blockers.map((b) => (
-                                    <li key={b} className="break-words">
-                                        {b}
-                                    </li>
-                                ))}
-                            </ul>
+                        {row.blockers.length > 0 && !refusal ? (
+                            <Notice tone="warning" title="Done is blocked">
+                                <ul className="list-disc pl-4">
+                                    {row.blockers.map((b) => (
+                                        <li key={b}>{b}</li>
+                                    ))}
+                                </ul>
+                            </Notice>
                         ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             {row.blockers.some((b) => b.startsWith("review is required")) ? (
@@ -205,10 +209,19 @@ export function InboxSheet({
                         </div>
                     </>
                 ) : null}
-                {err ? (
-                    <p role="alert" className="mt-1 text-xs break-words text-destructive">
+                {refusal ? (
+                    <Notice tone="error" title="Not marked done" role="alert">
+                        <ul className="list-disc pl-4">
+                            {refusal.reasons.map((r) => (
+                                <li key={r}>{r}</li>
+                            ))}
+                        </ul>
+                        {refusal.override ? <p className="mt-1">To proceed anyway, enter an override reason. It is recorded.</p> : null}
+                    </Notice>
+                ) : err ? (
+                    <Notice tone="error" title="That did not work" role="alert">
                         {err}
-                    </p>
+                    </Notice>
                 ) : null}
             </li>
         );
@@ -218,31 +231,35 @@ export function InboxSheet({
         <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
             <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
                 <h2 id={titleId} className="text-base font-semibold">
-                    Inbox
+                    Inbox{loading || error ? null : <span className="font-normal text-muted-foreground"> ({rows.length} waiting)</span>}
                 </h2>
-                <CloseButton label="Close inbox" onClick={onClose} buttonRef={closeRef} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                <p className="text-sm text-muted-foreground">What is waiting on you, most blocking first. Done is refused while a blocker finding or open decision stands, a required review is missing, or verify evidence is missing; you can override with a recorded reason.</p>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className="text-sm font-medium outline-none">
-                        {loading ? "Loading inbox" : rows.length === 0 ? "Nothing is waiting on you." : `${rows.length} item${rows.length === 1 ? "" : "s"} waiting`}
-                    </p>
-                    {error || alert ? (
-                        <p role="alert" className="text-sm font-medium text-destructive">
-                            {error || alert}
-                        </p>
-                    ) : null}
-                    <button type="button" className={sheetButtonClass} onClick={() => setReload((n) => n + 1)}>
-                        Refresh
-                    </button>
-                    {ready.length > 0 ? (
-                        <button type="button" disabled={bulkBusy} className={sheetButtonClass} onClick={() => void markAllReady()}>
-                            Mark {ready.length} ready node{ready.length === 1 ? "" : "s"} done
-                        </button>
-                    ) : null}
+                <div className="flex items-center gap-1">
+                    <RefreshButton label="Refresh inbox" onClick={() => setReload((n) => n + 1)} />
+                    <CloseButton label="Close inbox" onClick={onClose} buttonRef={closeRef} />
                 </div>
-                <ul className="mt-4 flex flex-col gap-2">{rows.map(renderRow)}</ul>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-4">
+                <p className="text-sm text-muted-foreground">What is waiting on you, most blocking first. Done is refused while a blocker finding or open decision stands, a required review is missing, or verify evidence is missing; you can override with a recorded reason.</p>
+                <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className={loading || rows.length === 0 ? "mt-3 text-sm font-medium outline-none" : "sr-only"}>
+                    {loading ? "Loading inbox" : error ? "" : rows.length === 0 ? "Nothing is waiting on you." : `${rows.length} item${rows.length === 1 ? "" : "s"} waiting`}
+                </p>
+                {error ? (
+                    <Notice tone="error" title="Could not load the inbox" role="alert">
+                        {error}
+                    </Notice>
+                ) : null}
+                {alert ? (
+                    <Notice tone="error" title="Some nodes were not marked done" role="alert">
+                        {alert}
+                    </Notice>
+                ) : null}
+                {ready.length > 0 ? (
+                    <button type="button" disabled={bulkBusy} className={`${sheetButtonClass} mt-3 bg-card`} onClick={() => void markAllReady()}>
+                        Mark {ready.length} ready node{ready.length === 1 ? "" : "s"} done
+                    </button>
+                ) : null}
+                <ul className="mt-3 flex flex-col gap-3">{rows.map(renderRow)}</ul>
+                <AcceptedNotice version={version + reload} />
             </div>
         </Overlay>
     );

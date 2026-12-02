@@ -39,7 +39,7 @@ New config key, `accept_proposal` (opt-in role), four HTTP routes, a new log fil
 
 ## Follow-ups
 
-- [ ] UI: policy toggle and an "Architect accepted" digest panel.
+- [x] UI: policy toggle (Method sheet) and an auto-accepted notification in the Inbox.
 - [ ] Log per-operation human accepts.
 - [ ] Optionally cap the audit log size.
 

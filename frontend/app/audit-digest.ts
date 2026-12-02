@@ -1,4 +1,4 @@
-// Formatting and grouping for the "Architect accepted" digest.
+// Formatting and seen-state for the auto-accepted notification in the Inbox.
 import type { AuditDigest, AuditEntry } from "./api";
 import { proposalAge, proposalTimestamp } from "./proposal-meta";
 
@@ -10,11 +10,6 @@ export function digestSummary(d: Pick<AuditDigest, "proposals" | "ops">): string
     const p = `${d.proposals} ${d.proposals === 1 ? "proposal" : "proposals"}`;
     const o = `${d.ops} ${d.ops === 1 ? "change" : "changes"}`;
     return `${p} accepted automatically, ${o}.`;
-}
-
-/** Rules by descending count, ties alphabetical. Never mutates the input. */
-export function ruleRows(byRule: AuditDigest["by_rule"] | undefined): { rule: string; count: number }[] {
-    return [...(byRule ?? [])].sort((a, b) => b.count - a.count || a.rule.localeCompare(b.rule));
 }
 
 export type EntryView = {
@@ -47,4 +42,40 @@ export function entryViews(entries: AuditEntry[] | undefined, now: Date = new Da
 
 export function ruleLabel(rule: string): string {
     return rule === "human" ? "human accept" : rule;
+}
+
+// Seen entries are remembered by identity, not as a timestamp: localStorage is shared by every
+// project served on the same port, and a time from one project would hide another's entries.
+export const SEEN_KEY = "ambit.inbox.accepted-seen";
+const MAX_MARKERS = 50;
+
+export function entryMarker(e: Pick<AuditEntry, "ts" | "proposal_id">): string {
+    return `${e.proposal_id}@${e.ts}`;
+}
+
+/** Splits the log (oldest first, as the server sends it) after the newest entry marked as seen. */
+export function splitSeen(entries: AuditEntry[], markers: string[]): { seen: AuditEntry[]; unseen: AuditEntry[] } {
+    const known = new Set(markers);
+    let cut = 0;
+    entries.forEach((e, i) => {
+        if (known.has(entryMarker(e))) cut = i + 1;
+    });
+    return { seen: entries.slice(0, cut), unseen: entries.slice(cut) };
+}
+
+export function addMarker(markers: string[], marker: string): string[] {
+    return [...markers.filter((m) => m !== marker), marker].slice(-MAX_MARKERS);
+}
+
+export function parseMarkers(raw: string | null): string[] {
+    try {
+        const value: unknown = JSON.parse(raw ?? "[]");
+        return Array.isArray(value) ? value.filter((m): m is string => typeof m === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+export function totals(entries: AuditEntry[]): { proposals: number; ops: number } {
+    return { proposals: entries.length, ops: entries.reduce((n, e) => n + (e.ops?.length ?? 0), 0) };
 }

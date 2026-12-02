@@ -82,6 +82,21 @@ export function readyToMarkDone(rows: InboxRow[]): string[] {
     return rows.filter((r): r is Extract<InboxRow, { kind: "review" }> => r.kind === "review" && r.blockers.length === 0).map((r) => r.nodeId);
 }
 
+// Splits a refused done into the reasons it was refused and whether an override is offered, so
+// the sheet can show them without repeating the API's sentence. Null for any other error.
+export function parseRefusal(message: string): { reasons: string[]; override: boolean } | null {
+    const match = /cannot be done:\s*([\s\S]+)$/.exec(message);
+    if (!match) return null;
+    const prompt = /;\s*pass override\b[\s\S]*$/;
+    const reasons = match[1]
+        .replace(prompt, "")
+        // A reason can hold "; " inside parentheses, so only split outside them.
+        .split(/; (?![^()]*\))/)
+        .map((r) => r.trim())
+        .filter(Boolean);
+    return { reasons, override: prompt.test(match[1]) };
+}
+
 // True when a refused done can only be bypassed with an override reason: the server's answer was
 // the ledger gate (409), not a network or lookup error.
 export function isGateRefusal(message: string): boolean {

@@ -5,11 +5,19 @@ the final styling pass; these are the structure and behaviour changes asked for.
 
 ## Inbox
 
-- [ ] **Restyle.** Obvious restyle with a distinct surface. Each row leads with "blocking N nodes" at the top, then the title, then the description as muted paragraph text.
-- [ ] **Header.** Show "(N waiting)" after the "Inbox" title. Move Refresh into the top header area next to the close button, as an icon button (with an accessible name).
-- [ ] **Control-bar button badge.** The Inbox button gets a small notification circle with the count, above and to the right of the icon (like an inbox unread count). Needs the count outside the sheet: fetch `GET /findings` and the build order when the app loads and on model events, not only when the sheet is open.
-- [ ] **Warnings and errors.** Warnings and errors for inbox items (refused done, override needed, action failed) each get their own surface: icon on the left, text beside it. Replaces the plain red text under the row.
-- [ ] **Refused done (ledger gate).** When Mark done is refused, the message ("ledger gate: node "api" cannot be done: verify evidence is fail ...; pass override with a reason to record it and proceed") shows as raw red text under the row. Give it its own surface with an icon on the left and the text beside it (same treatment as the item above). Also split the server text into a short reason list and the override prompt, instead of one sentence that repeats the API wording.
+- [x] **Restyle.** Obvious restyle with a distinct surface. Each row leads with "blocking N nodes" at the top, then the title, then the description as muted paragraph text.
+- [x] **Header.** Show "(N waiting)" after the "Inbox" title. Move Refresh into the top header area next to the close button, as an icon button (with an accessible name).
+- [x] **Control-bar button badge.** The Inbox button gets a small notification circle with the count, above and to the right of the icon (like an inbox unread count). Needs the count outside the sheet: fetch `GET /findings` and the build order when the app loads and on model events, not only when the sheet is open.
+- [x] **Warnings and errors.** Warnings and errors for inbox items (refused done, override needed, action failed) each get their own surface: icon on the left, text beside it. Replaces the plain red text under the row.
+- [x] **Refused done (ledger gate).** When Mark done is refused, the message ("ledger gate: node "api" cannot be done: verify evidence is fail ...; pass override with a reason to record it and proceed") shows as raw red text under the row. Give it its own surface with an icon on the left and the text beside it (same treatment as the item above). Also split the server text into a short reason list and the override prompt, instead of one sentence that repeats the API wording.
+- [x] **Auto-accepted notification.** The separate "Architect accepted" sheet and button are gone. The Inbox shows a grouped "For your information" row with the changes, Mark as seen (localStorage) and Show earlier. Not counted as waiting.
+
+## Run plan
+
+- [x] **Sections.** Waves (open), Human gates and Externals, each collapsible.
+- [x] **Waves as tabs.** One tab per wave with done count; no horizontal scroll.
+- [x] **Ready now folded in.** Section and summary removed; counts shown for all waves and per wave.
+- [x] **Header.** Refresh is an icon button beside close.
 
 ## Notes
 - Source: `frontend/app/components/inbox-sheet.tsx`, `frontend/app/inbox.ts` (row ordering and `blockingText` already exist), `frontend/app/components/ControlBar.tsx` (the button).

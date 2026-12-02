@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuildItem, LedgerDecision, LedgerFinding } from "./api";
-import { blockingText, buildInbox, isGateRefusal, labelWithId, readyToMarkDone } from "./inbox";
+import { blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "./inbox";
 
 function item(over: Partial<BuildItem> & { id: string }): BuildItem {
     return { name: over.id.toUpperCase(), status: "in_progress", done: false, wave: 1, class: "agent-parallel", depends_on: [], blocked_by: [], blocks_count: 0, ...over };
@@ -72,6 +72,16 @@ describe("helpers", () => {
     });
     it("labelWithId has no empty parentheses for a project-wide row", () => {
         expect(labelWithId("Project", "")).toBe("Project");
+    });
+    it("parseRefusal splits the reasons from the override prompt", () => {
+        expect(parseRefusal('ledger gate: node "api" cannot be done: verify evidence is fail; open blocker finding x; pass override with a reason to record it and proceed')).toEqual({
+            reasons: ["verify evidence is fail", "open blocker finding x"],
+            override: true,
+        });
+        const real = "verify evidence is not_run (every verify command needs a passing verify_run; run run_verify)";
+        expect(parseRefusal(`ledger gate: node "api" cannot be done: ${real}; pass override with a reason to record it and proceed`)?.reasons).toEqual([real]);
+        expect(parseRefusal('completion policy: node "a" cannot be done: a gate is open')).toEqual({ reasons: ["a gate is open"], override: false });
+        expect(parseRefusal("request failed (500)")).toBeNull();
     });
     it("isGateRefusal tells a refused done from other errors", () => {
         expect(isGateRefusal('ledger gate: node "a" cannot be done: open blocker finding x')).toBe(true);

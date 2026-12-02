@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { BotIcon, CheckIcon, LockIcon, UserIcon, type LucideIcon } from "lucide-react";
 import { getBuildOrder, putGate, type BuildClass, type BuildItem, type BuildOrder } from "../api";
-import { CLASS_LABEL, chipDescription, earlierWavesNote, gateRowLabel, groupGates, readyPills, remainingGates, summaryText, waveColumns, withGateCleared } from "../run-plan";
+import { CLASS_LABEL, chipDescription, defaultWave, earlierWavesNote, gateRowLabel, groupGates, remainingGates, waveColumns, waveSummary, withGateCleared, type WaveColumn } from "../run-plan";
+import { nextTab } from "../sidebar-tabs";
 import { blockingText } from "../inbox";
 import { Overlay } from "./overlay";
 import { CloseButton } from "./shortcuts-dialog";
-import { sheetButtonClass } from "./method-sheet";
+import { CollapsibleSection } from "./collapsible-section";
+import { Notice } from "./notice";
+import { RefreshButton } from "./refresh-button";
 
 const CLASS_ICON: Record<BuildClass, LucideIcon> = { "agent-parallel": BotIcon, "needs-human": UserIcon, blocked: LockIcon };
 // Class is carried by icon + label text; the border style repeats it but is never the only cue.
@@ -15,14 +18,13 @@ const CLASS_BORDER: Record<BuildClass, string> = {
     blocked: "border-destructive",
 };
 
-const headingClass = "mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground";
-
-function Chip({ item, ready, nameOf }: { item: BuildItem; ready: boolean; nameOf: (id: string) => string }) {
+// `state` says in words whether the node can start or is already being worked on.
+function Chip({ item, state, nameOf }: { item: BuildItem; state: string; nameOf: (id: string) => string }) {
     const Icon = item.done ? CheckIcon : CLASS_ICON[item.class];
     return (
         <li
-            aria-label={chipDescription(item, nameOf)}
-            className={`rounded-[14px] border bg-card p-2 text-sm ${CLASS_BORDER[item.class]} ${item.done ? "opacity-60" : ""} ${ready ? "ring-2 ring-primary" : ""}`}
+            aria-label={[chipDescription(item, nameOf), state].filter(Boolean).join(", ")}
+            className={`rounded-[14px] border bg-card p-2 text-sm ${CLASS_BORDER[item.class]} ${item.done ? "opacity-60" : ""}`}
         >
             <p className={`break-words font-medium ${item.done ? "line-through" : ""}`}>
                 {item.name} <span className="font-mono text-[10px] font-normal text-muted-foreground">{item.id}</span>
@@ -31,7 +33,7 @@ function Chip({ item, ready, nameOf }: { item: BuildItem; ready: boolean; nameOf
             <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
                 <Icon aria-hidden className="size-3.5" />
                 {item.done ? "Done" : CLASS_LABEL[item.class]}
-                {ready && !item.done ? " (ready now)" : ""}
+                {state ? ` · ${state}` : ""}
             </p>
             {item.blocked_by.length > 0 && !item.done ? (
                 <p className="mt-0.5 text-xs break-words">Blocked by: {item.blocked_by.map(nameOf).join(", ")}</p>
@@ -40,7 +42,83 @@ function Chip({ item, ready, nameOf }: { item: BuildItem; ready: boolean; nameOf
     );
 }
 
-// The build plan: what can start now, the waves, and every human gate in one checklist.
+// One tab per wave (wrapping, so nothing scrolls sideways) and the selected wave's nodes below.
+function Waves({ plan, nameOf }: { plan: BuildOrder; nameOf: (id: string) => string }) {
+    const baseId = useId();
+    const [picked, setPicked] = useState<number | null>(null);
+    const columns = waveColumns(plan);
+    const waves = columns.map((c) => c.wave);
+    // The pick survives refetches; it falls back when that wave is gone.
+    const current: WaveColumn | undefined = columns.find((c) => c.wave === picked) ?? columns.find((c) => c.wave === defaultWave(columns));
+    const stateOf = (item: BuildItem) => {
+        if (item.done) return "";
+        if (plan.in_flight?.includes(item.id)) return item.status === "needs_review" ? "Awaiting review" : "In progress";
+        return plan.startable?.includes(item.id) ? "Can start now" : "";
+    };
+    const tabId = (wave: number) => `${baseId}-tab-${wave}`;
+
+    return (
+        <>
+            {current ? <p className="text-sm font-medium">All waves: {waveSummary(plan)}</p> : <p className="text-sm text-muted-foreground">No buildable nodes.</p>}
+            {earlierWavesNote(columns) ? <p className="mt-1 text-xs text-muted-foreground">{earlierWavesNote(columns)}</p> : null}
+            {current ? (
+                <>
+                    <div role="tablist" aria-label="Waves" className="mt-3 flex flex-wrap gap-1.5">
+                        {columns.map((col) => {
+                            const selected = col.wave === current.wave;
+                            const complete = col.doneCount === col.items.length;
+                            return (
+                                <button
+                                    key={col.wave}
+                                    id={tabId(col.wave)}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={selected}
+                                    aria-controls={`${baseId}-panel`}
+                                    tabIndex={selected ? 0 : -1}
+                                    onClick={() => setPicked(col.wave)}
+                                    onKeyDown={(event) => {
+                                        const next = nextTab(current.wave, event.key, waves);
+                                        if (next === null) return;
+                                        event.preventDefault();
+                                        setPicked(next);
+                                        document.getElementById(tabId(next))?.focus();
+                                    }}
+                                    className={`inline-flex min-h-7 items-center gap-1.5 rounded-full border px-3 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${selected ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent"}`}
+                                >
+                                    {complete ? <CheckIcon aria-hidden className="size-3.5" /> : null}
+                                    Wave {col.wave + 1}
+                                    <span className="font-normal">
+                                        {col.doneCount}/{col.items.length}
+                                        <span className="sr-only"> done</span>
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <div role="tabpanel" id={`${baseId}-panel`} aria-labelledby={tabId(current.wave)} className="mt-3">
+                        <p className="text-xs text-muted-foreground">
+                            Wave {current.wave + 1}: {current.doneCount} of {current.items.length} done. {waveSummary(plan, current.items)}
+                        </p>
+                        <ul className="mt-2 flex flex-col gap-2">
+                            {current.items.map((item) => (
+                                <Chip key={item.id} item={item} state={stateOf(item)} nameOf={nameOf} />
+                            ))}
+                        </ul>
+                    </div>
+                </>
+            ) : null}
+            {plan.cycles.length > 0 ? (
+                <Notice tone="error" title="Dependency cycles" role="alert">
+                    {plan.cycles.map((c) => c.map(nameOf).join(" to ")).join("; ")}
+                </Notice>
+            ) : null}
+            {plan.unordered.length > 0 ? <p className="mt-2 text-xs text-muted-foreground">Not ordered: {plan.unordered.map(nameOf).join(", ")}</p> : null}
+        </>
+    );
+}
+
+// The build plan: the waves, every human gate in one checklist, and the external systems.
 // Advisory only; clearing a gate is stored per user and never blocks anything by itself.
 export function RunPlanSheet({
     onClose,
@@ -59,6 +137,8 @@ export function RunPlanSheet({
     const [gateError, setGateError] = useState("");
     const [loading, setLoading] = useState(true);
     const [reload, setReload] = useState(0);
+    const [open, setOpen] = useState({ waves: true, gates: false, externals: false });
+    const toggleSection = (key: keyof typeof open) => setOpen((o) => ({ ...o, [key]: !o[key] }));
     // Gate writes in flight; a refetch that lands meanwhile must not undo the optimistic state.
     const pending = useRef(0);
 
@@ -104,10 +184,8 @@ export function RunPlanSheet({
     for (const e of plan?.externals ?? []) nameMap.set(e.id, e.name);
     const nameOf = (id: string) => nameMap.get(id) ?? id;
 
-    const columns = plan ? waveColumns(plan) : [];
     const groups = plan ? groupGates(plan) : [];
-    const ready = new Set(plan?.ready_now ?? []);
-        const left = remainingGates(groups);
+    const left = remainingGates(groups);
     const checkboxClass = "mt-0.5 size-4 shrink-0 accent-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
     return (
@@ -116,84 +194,29 @@ export function RunPlanSheet({
                 <h2 id={titleId} className="text-base font-semibold">
                     Run plan
                 </h2>
-                <CloseButton label="Close run plan" onClick={onClose} buttonRef={closeRef} />
+                <div className="flex items-center gap-1">
+                    <RefreshButton label="Refresh run plan" onClick={() => setReload((n) => n + 1)} />
+                    <CloseButton label="Close run plan" onClick={onClose} buttonRef={closeRef} />
+                </div>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                 <p className="text-sm text-muted-foreground">The advisory build order from dependencies and gates. It never blocks your work.</p>
-                <div className="mt-3 flex flex-wrap items-center gap-3">
-                    <p role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={`text-sm font-medium ${error ? "text-destructive" : ""}`}>
-                        {error ? error : plan ? summaryText(plan) : loading ? "Loading run plan" : ""}
-                    </p>
-                    <button type="button" className={sheetButtonClass} disabled={loading && !plan} onClick={() => setReload((n) => n + 1)}>
-                        Refresh
-                    </button>
-                </div>
+                <p role="status" aria-live="polite" className={plan || error ? "sr-only" : "mt-3 text-sm font-medium"}>
+                    {error ? "" : plan ? "Run plan loaded" : loading ? "Loading run plan" : ""}
+                </p>
+                {error ? (
+                    <Notice tone="error" title="Could not load the run plan" role="alert">
+                        {error}
+                    </Notice>
+                ) : null}
 
                 {plan ? (
-                    <>
-                        <section aria-label="Ready now" className="mt-5">
-                            <h3 className={headingClass}>Ready now</h3>
-                            {plan.ready_now.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">Nothing is ready to build.</p>
-                            ) : (
-                                <>
-                                    <ul className="flex flex-wrap gap-2 p-1.5">
-                                        {readyPills(plan).map((pill) => {
-                                            const Icon = pill.class ? CLASS_ICON[pill.class] : null;
-                                            return (
-                                                <li
-                                                    key={pill.id}
-                                                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${pill.inParallelSet ? "border-primary bg-primary text-primary-foreground" : pill.class === "needs-human" ? "border-dashed border-foreground" : "border-border"}`}
-                                                >
-                                                    {Icon ? <Icon aria-hidden className="size-3.5" /> : null}
-                                                    {pill.name}
-                                                    {pill.classText ? <span className="text-xs">{pill.classText}</span> : null}
-                                                    {pill.inParallelSet ? <span className="text-xs">(in parallel set)</span> : null}
-                                                </li>
-                                            );
-                                        })}
-                                    </ul>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                        The parallel set are ready nodes whose files do not overlap, so they can be built at the same time.
-                                    </p>
-                                </>
-                            )}
-                        </section>
+                    <div className="mt-3 flex flex-col gap-3">
+                        <CollapsibleSection title="Waves" id={`${titleId}-waves`} maxHeightClass="max-h-none" open={open.waves} onToggle={() => toggleSection("waves")}>
+                            <Waves plan={plan} nameOf={nameOf} />
+                        </CollapsibleSection>
 
-                        <section aria-label="Waves" className="mt-5">
-                            <h3 className={headingClass}>Waves</h3>
-                            {columns.length === 0 ? <p className="text-sm text-muted-foreground">No buildable nodes.</p> : null}
-                            {earlierWavesNote(columns) ? <p className="mb-1 text-xs text-muted-foreground">{earlierWavesNote(columns)}</p> : null}
-                            <div className="wave-scroll flex w-full max-w-full min-w-0 gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-[10px] p-2 pb-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" tabIndex={0} role="group" aria-label="Waves, scroll horizontally">
-                                {columns.map((col) => (
-                                    <div key={col.wave} className="w-56 min-w-[14rem] shrink-0">
-                                        <h4 className="mb-1 text-xs font-medium">
-                                            Wave {col.wave + 1}{" "}
-                                            <span className="font-normal text-muted-foreground">
-                                                ({col.doneCount}/{col.items.length} done)
-                                            </span>
-                                        </h4>
-                                        <ul className="flex flex-col gap-2">
-                                            {col.items.map((item) => (
-                                                <Chip key={item.id} item={item} ready={ready.has(item.id)} nameOf={nameOf} />
-                                            ))}
-                                        </ul>
-                                    </div>
-                                ))}
-                            </div>
-                            {columns.length > 1 ? <p className="mt-1 text-xs text-muted-foreground">Scroll sideways (scrollbar, shift+wheel, or arrow keys) to see later waves.</p> : null}
-                            {plan.cycles.length > 0 ? (
-                                <p role="alert" className="mt-2 text-sm text-destructive">
-                                    Dependency cycles: {plan.cycles.map((c) => c.map(nameOf).join(" to ")).join("; ")}
-                                </p>
-                            ) : null}
-                            {plan.unordered.length > 0 ? (
-                                <p className="mt-2 text-xs text-muted-foreground">Not ordered: {plan.unordered.map(nameOf).join(", ")}</p>
-                            ) : null}
-                        </section>
-
-                        <section aria-label="Human gates" className="mt-5">
-                            <h3 className={headingClass}>Human gates {groups.length ? `(${left} left)` : ""}</h3>
+                        <CollapsibleSection title={groups.length ? `Human gates (${left} left)` : "Human gates"} id={`${titleId}-gates`} maxHeightClass="max-h-none" open={open.gates} onToggle={() => toggleSection("gates")}>
                             {groups.length === 0 ? <p className="text-sm text-muted-foreground">No human gates in this model.</p> : null}
                             <p role="status" aria-live="polite" className="sr-only">
                                 {groups.length ? `${left} human gates left` : ""}
@@ -228,10 +251,9 @@ export function RunPlanSheet({
                                     </ul>
                                 </fieldset>
                             ))}
-                        </section>
+                        </CollapsibleSection>
 
-                        <section aria-label="Externals" className="mt-5">
-                            <h3 className={headingClass}>Externals ({plan.externals.length})</h3>
+                        <CollapsibleSection title={`Externals (${plan.externals.length})`} id={`${titleId}-externals`} maxHeightClass="max-h-none" open={open.externals} onToggle={() => toggleSection("externals")}>
                             {plan.externals.length === 0 ? (
                                 <p className="text-sm text-muted-foreground">No external systems.</p>
                             ) : (
@@ -246,8 +268,8 @@ export function RunPlanSheet({
                                     </ul>
                                 </>
                             )}
-                        </section>
-                    </>
+                        </CollapsibleSection>
+                    </div>
                 ) : null}
             </div>
         </Overlay>

@@ -89,7 +89,7 @@ export function Sidebar({
     }, [partial]);
 
     function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        const next = nextTab(tab, event.key, partial ? ["nodes", "parts"] : ["nodes"]);
+        const next = nextTab<SidebarTab>(tab, event.key, partial ? ["nodes", "parts"] : ["nodes"]);
         if (next === null) return;
         event.preventDefault();
         setTab(next);

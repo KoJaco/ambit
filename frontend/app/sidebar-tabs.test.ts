@@ -34,3 +34,10 @@ describe("focusAfterScopeSwitch", () => {
         expect(focusAfterScopeSwitch(false, false, true)).toBeNull();
     });
 });
+
+describe("nextTab with other tab ids", () => {
+    it("moves between wave numbers", () => {
+        expect(nextTab(1, "ArrowRight", [0, 1, 4])).toBe(4);
+        expect(nextTab(0, "ArrowLeft", [0, 1, 4])).toBe(4);
+    });
+});
