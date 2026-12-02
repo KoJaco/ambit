@@ -34,6 +34,8 @@ Source: `docs/planning/stages/22-honest-checks/audit-2026-12.md`. Checks never c
 - [ ] Gate `create_node` with status done (proposal and POST /nodes).
 - [ ] Frontend: show the 409 text on save and offer an override (stage 24).
 
+- [ ] **Attribution when multiple users are supported.** Every record written through the UI has `by: "ui"`, so a recorded override, approval or answer does not say who did it, and the override is the one bypass the gate allows. When ambit supports more than one user, record the real identity on every human action (at least overrides, reviews, finding status and decision answers), show it in the inbox and evidence timeline, and decide whether overrides need a role. Until then `by` is a label, not an identity.
+
 ## References
 - [`docs/contracts/ledger.md`](../contracts/ledger.md)
 - ADR 0015 (completion policy), 0017 (auto-accept audit)

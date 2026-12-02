@@ -21,5 +21,6 @@ Branches `stage/22-honest-checks` to `stage/25-sync-edges-ci`, stacked in that o
 - Evidence is not tied to a commit: a pass stays a pass after the code changes.
 - Ledger reads parse every record under the model lock; fine for small ledgers.
 - `POST /nodes` and proposal `create_node` can create a node as done without the gate.
-- The UI is functional only; styling is yours.
+- Overrides and other UI actions are recorded with `by: "ui"`, not a person. To fix when multiple users are supported (ADR 0018 follow-up).
+- The UI is functional only; styling is yours. UI changes the owner asked for are in `docs/planning/ui-todo.md`.
 - The demo model session on port 8081 runs an older binary.
