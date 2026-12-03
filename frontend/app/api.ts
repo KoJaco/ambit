@@ -242,6 +242,8 @@ export type NodePlanFields = {
 };
 
 export type NodePatch = NodePlanFields & {
+    /** A reason to mark the node done despite ledger blockers; the server records it as evidence. */
+    override?: string;
     name?: string;
     type?: string;
     status?: string;
@@ -408,6 +410,8 @@ export type BuildItem = {
     gates?: string[];
     gated_by?: string[];
     human_gates?: GateState[];
+    /** Unfinished nodes waiting on this one, directly or through others. */
+    blocks_count?: number;
 };
 
 export type ExternalItem = { id: string; name: string; status: string; human_gates?: GateState[] };
@@ -420,6 +424,10 @@ export type BuildOrder = {
     unordered: string[];
     externals: ExternalItem[];
     ready_now: string[];
+    /** The part of ready_now an agent can start now (not in progress or in review). */
+    startable?: string[];
+    /** The part of ready_now already in progress or awaiting review. */
+    in_flight?: string[];
     max_parallel: number;
     parallel_set: string[];
 };
@@ -868,3 +876,79 @@ export function getProposalAuditDigest(opts: { since?: string; actor?: AuditActo
     const qs = q.toString();
     return send(`/proposals/audit/digest${qs ? `?${qs}` : ""}`, { signal });
 }
+
+
+// The evidence ledger (committed, append-only records per node). See docs/contracts/ledger.md.
+export type LedgerKind = "review" | "finding" | "finding_status" | "verify_run" | "decision" | "decision_answer" | "change_note" | "override";
+export type FindingSeverity = "blocker" | "major" | "minor";
+
+export type LedgerRecord = {
+    // finding_status and finding views: "agent" when the finding is handed to an agent.
+    assignee?: string;
+    id: string;
+    kind: LedgerKind;
+    node_id?: string;
+    at: string;
+    by?: string;
+    commit?: string;
+    verdict?: string;
+    severity?: FindingSeverity;
+    location?: string;
+    text?: string;
+    ref?: string;
+    status?: string;
+    command?: string;
+    result?: string;
+    question?: string;
+    answer?: string;
+    affects?: string[];
+    reason?: string;
+    from?: string;
+    to?: string;
+    text_sync?: boolean;
+};
+
+export type LedgerFinding = LedgerRecord & { current: string };
+export type LedgerDecision = LedgerRecord & { answered: boolean };
+export type VerifyState = "pass" | "fail" | "not_run" | "not_configured";
+
+export type LedgerSummary = {
+    node_id: string;
+    open_findings: LedgerFinding[];
+    open_decisions: LedgerDecision[];
+    latest_review?: LedgerRecord;
+    approved: boolean;
+    latest_verify: LedgerRecord[];
+    verify_state: VerifyState;
+    overrides: number;
+    /** Ledger records saying this node's spec or contract must change and has not. */
+    text_stale?: string[];
+    edge_proofs?: LedgerRecord[];
+};
+
+export function getLedger(nodeId: string, signal?: AbortSignal): Promise<{ records: LedgerRecord[]; summary?: LedgerSummary }> {
+    return send(`/ledger?node=${encodeURIComponent(nodeId)}`, { signal });
+}
+
+// Every open finding and unanswered decision in the project.
+// done_blockers: for each node awaiting review, why the server would refuse done (absent = it would pass).
+export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[]; done_blockers: Record<string, string[]>; text_stale: Record<string, string[]>; agent_closed?: AgentClosedFinding[] }> {
+    return send("/findings", { signal });
+}
+
+export type LedgerPost =
+    | { kind: "finding_status"; ref: string; status: "resolved" | "waived" | "open"; assignee?: "agent"; reason?: string; by?: string }
+    | { kind: "decision_answer"; ref: string; answer: string; by?: string }
+    | { kind: "finding"; node_id: string; severity: FindingSeverity; text: string; location?: string; by?: string; text_sync?: boolean }
+    | { kind: "review"; node_id: string; verdict: "approve" | "changes" | "blocker"; by: string; commit?: string };
+
+export function postLedger(rec: LedgerPost): Promise<LedgerRecord> {
+    const { kind, ...body } = rec;
+    return send<LedgerRecord>(`/ledger/${kind}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
+}
+
+export type AgentClosedFinding = { finding: LedgerRecord; closing: LedgerRecord };

@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import clsx from "clsx";
-import { LayoutGridIcon, Pencil, Plus, Trash2 } from "lucide-react";
-import { deletePart, putParts, type ModelScope, type Part, type ScopeInfo, type Summary } from "../api";
+import { Pencil, Plus, Trash2 } from "lucide-react";
+import { deletePart, putParts, type Part, type ScopeInfo, type Summary } from "../api";
 import { partSelection } from "../part-selection";
 import styles from "./Sidebar.module.css";
 import { parseGlobs, partSummary, validatePartForm, type PartForm } from "../parts-scope";
@@ -92,19 +92,6 @@ export function PartsPanel({
             window.setTimeout(() => (allRef.current ?? newRef.current)?.focus(), 0);
         } catch (err) {
             setError(err instanceof Error ? err.message : "could not delete the part");
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function setScope(scope: ModelScope) {
-        setBusy(true);
-        setError("");
-        try {
-            apply(await putParts({ scope }));
-            if (scope === "whole") partSelection.select(null);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "could not change the scope");
         } finally {
             setBusy(false);
         }
@@ -309,7 +296,7 @@ export function PartsPanel({
                 {status}
             </p>
         </div>
-        <div className="shrink-0 border-t border-border bg-muted px-3 py-2.5">
+        <div className="shrink-0 border-t border-border px-3 py-2.5">
             <button
                 ref={newRef}
                 type="button"
@@ -320,17 +307,6 @@ export function PartsPanel({
                 <Plus className="size-4" aria-hidden />
                 New part
             </button>
-            <div className="mt-1.5">
-                <button
-                    type="button"
-                    disabled={busy}
-                    className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
-                    onClick={() => void setScope("whole")}
-                >
-                    <LayoutGridIcon className="size-4" aria-hidden />
-                    Switch to whole model
-                </button>
-            </div>
         </div>
         </>
     );

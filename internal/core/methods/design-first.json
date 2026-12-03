@@ -23,7 +23,9 @@
     "max-depth": "advisory",
     "orphan-node": "advisory",
     "contract-changed": "advisory",
-    "shared-manifest": "advisory"
+    "shared-manifest": "advisory",
+    "verify-runnable": "advisory",
+    "text-stale": "advisory"
   },
   "check": {"include_drift": false}
 }

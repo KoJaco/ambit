@@ -145,5 +145,14 @@ func (idx *Index) completionGateLocked(id NodeID, status Status) error {
 	if status == StatusDone && reviewRequiredFor(m, n) {
 		return fmt.Errorf("%w: node %q needs review before it is done; set needs_review instead and the architect will mark it done", ErrCompletionGate, id)
 	}
+	if status == StatusDone {
+		blockers, err := idx.ledgerBlockersLocked(id)
+		if err != nil {
+			return err
+		}
+		if len(blockers) > 0 {
+			return fmt.Errorf("%w: node %q cannot be done: %s", ErrCompletionGate, id, strings.Join(blockers, "; "))
+		}
+	}
 	return nil
 }

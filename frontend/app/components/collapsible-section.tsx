@@ -13,6 +13,7 @@ export function CollapsibleSection({
     onToggle,
     id,
     maxHeightClass = "max-h-[45vh]",
+    flat = false,
     children,
 }: {
     title: string;
@@ -22,17 +23,19 @@ export function CollapsibleSection({
     onToggle: () => void;
     id: string;
     maxHeightClass?: string;
+    // Inside a grouped surface: no border or corners of its own.
+    flat?: boolean;
     children: ReactNode;
 }) {
     return (
-        <div className="shrink-0 overflow-hidden rounded-[14px] border border-border">
+        <div className={clsx("shrink-0", !flat && "overflow-hidden rounded-[14px] border border-border")}>
             <button
                 type="button"
                 aria-expanded={open}
                 aria-controls={id}
                 className={clsx(
                     "flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                    open ? "rounded-t-[14px] rounded-b-none" : "rounded-[14px]",
+                    flat ? "" : open ? "rounded-t-[14px] rounded-b-none" : "rounded-[14px]",
                 )}
                 onClick={onToggle}
             >

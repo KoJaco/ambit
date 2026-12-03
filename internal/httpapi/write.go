@@ -92,7 +92,8 @@ func patchNode(idx *core.Index) http.HandlerFunc {
 			}
 			in.DependsOn = &deps
 		}
-		if err := idx.Update(id, in); err != nil {
+		// Moving a node to done is gated by the ledger; see UpdateGated.
+		if err := idx.UpdateGated(id, in, body.Override, "ui"); err != nil {
 			writeAPIError(w, err)
 			return
 		}
@@ -274,6 +275,8 @@ type createJSON struct {
 }
 
 type patchJSON struct {
+	// Override is a reason to mark the node done despite ledger blockers; it is recorded.
+	Override       string               `json:"override,omitempty"`
 	Name           *string              `json:"name"`
 	Type           *string              `json:"type"`
 	Status         *string              `json:"status"`

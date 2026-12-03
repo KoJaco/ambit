@@ -31,6 +31,8 @@ const (
 	RuleDependencyCycle    = "dependency-cycle"
 	RuleContractChanged    = "contract-changed"
 	RuleSharedManifest     = "shared-manifest"
+	RuleVerifyRunnable     = "verify-runnable"
+	RuleTextStale          = "text-stale"
 
 	// DefaultMaxDepth is the max-depth rule default (root nodes are depth 0).
 	DefaultMaxDepth = 3
@@ -147,6 +149,8 @@ var lintRules = []lintRule{
 	{RuleDependencyCycle, lintDependencyCycle},
 	{RuleContractChanged, lintContractChanged},
 	{RuleSharedManifest, lintSharedManifest},
+	{RuleVerifyRunnable, lintVerifyRunnable},
+	{RuleTextStale, lintTextStale},
 }
 
 // LintRuleIDs lists the rule ids CheckModel knows, in report order.
@@ -488,6 +492,38 @@ func lintSharedManifest(idx *Index, _ LintSetting, emit func(LintFinding)) {
 				ids[i] = string(o)
 			}
 			emit(LintFinding{NodeID: owners[0], Message: fmt.Sprintf("%s is owned by several nodes (%s); give it to one node with shared: true", f, strings.Join(ids, ", "))})
+		}
+	}
+}
+
+// lintVerifyRunnable flags verify commands whose program cannot be found here (a tool that is
+// not installed), so run_verify would report not_runnable. Unset environment variables are
+// not flagged: the lint environment is not the verify environment.
+func lintVerifyRunnable(idx *Index, _ LintSetting, emit func(LintFinding)) {
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil {
+			continue
+		}
+		for _, c := range n.Verify {
+			if reason := missingBinaryReason(idx.Dir, c); reason != "" {
+				emit(LintFinding{NodeID: id, Message: fmt.Sprintf("verify command %q is not runnable here: %s", c, reason)})
+			}
+		}
+	}
+}
+
+// lintTextStale flags nodes whose spec or contract the ledger says must change (a text_sync
+// finding or decision answer) and that have not changed since: the text disagrees with the
+// design, and agents will trust it.
+func lintTextStale(idx *Index, _ LintSetting, emit func(LintFinding)) {
+	stale, err := idx.textStaleAllLocked()
+	if err != nil {
+		return
+	}
+	for _, id := range idx.Order {
+		if ids := stale[id]; len(ids) > 0 {
+			emit(LintFinding{NodeID: id, Message: fmt.Sprintf("the text of %s disagrees with the design (see ledger %s): update its spec or contract", id, strings.Join(ids, ", "))})
 		}
 	}
 }

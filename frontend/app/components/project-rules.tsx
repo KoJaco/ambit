@@ -15,8 +15,7 @@ import {
     toggleSeverity,
     validateConstraints,
 } from "../node-contract";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { Sheet, sheetCardClass } from "./sheet";
 import { Counter, fieldClass } from "./node-contract-fields";
 
 const iconButtonClass =
@@ -119,14 +118,7 @@ export function ProjectRulesSheet({
     }
 
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={requestClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Project rules
-                </h2>
-                <CloseButton label="Close project rules" onClick={requestClose} buttonRef={closeRef} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <Sheet title="Project rules" meta={saved === null ? null : draft.length} closeLabel="Close project rules" closeRef={closeRef} onClose={requestClose} returnFocusRef={returnFocusRef}>
                 <p className="text-sm text-muted-foreground">
                     Rules every node and agent brief must follow. "Must" is required; "Should" is a preference. The order is kept.
                 </p>
@@ -146,7 +138,7 @@ export function ProjectRulesSheet({
                                 const message = raw && rule.text.trim() === "" && !attempted && !touched.has(rule.id) ? "" : raw;
                                 const textId = `${titleId}-text-${rule.id}`;
                                 return (
-                                    <li key={rule.id} className="flex flex-col gap-1 rounded-[14px] border border-border p-2.5">
+                                    <li key={rule.id} className={`${sheetCardClass} flex flex-col gap-1 p-2.5`}>
                                         <div className="flex items-start gap-1.5">
                                             <span className="mt-2 w-5 shrink-0 text-right text-xs text-muted-foreground" aria-hidden>
                                                 {index + 1}.
@@ -270,7 +262,6 @@ export function ProjectRulesSheet({
                 <p role="status" className="mt-2 text-sm text-muted-foreground">
                     {status}
                 </p>
-            </div>
-        </Overlay>
+        </Sheet>
     );
 }

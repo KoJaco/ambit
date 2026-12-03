@@ -339,13 +339,14 @@ spike). Nodes flagged `external` are left out of `order` and `waves`, are listed
 (at least one human gate is not cleared), else `agent-parallel`. Cleared gates are per user in
 the gitignored `.arch/local.json` (`gates_cleared`, `"<nodeID>#<hash of kind and note>"`); only a person sets
 them (`PUT /gates` in the UI, no MCP tool). `ready_now` lists ordered nodes that are not
-blocked, not done and not external (so it includes `needs-human` nodes; filter by `class` if
-an agent must start alone). `parallel_set` is a greedy packing, in order, of the `agent-parallel` nodes in `ready_now` (not the
+blocked, not done and not external (so it includes `needs-human` nodes and nodes already
+`in_progress` or `needs_review`). `startable` is the part of it an agent can start now
+(`agent-parallel` and not in flight; `assigned` still counts) and `in_flight` the part already started or awaiting review. `parallel_set` is a greedy packing, in order, of the `agent-parallel` nodes in `ready_now` (not the
 `needs-human` ones) into
 nodes whose `implementation` globs do not overlap, using the same sample-path overlap test as
 the `glob-overlap` lint; `max_parallel` is its size.
 
-`compact: true` reduces each item to `{id, class, wave, done?}` and `externals` to ids (about a
+`compact: true` keeps `startable` and `in_flight` and reduces each item to `{id, class, wave, done?}` and `externals` to ids (about a
 tenth of the size on a large model); `ready_now`, `max_parallel`, `parallel_set`, `waves`,
 `cycles` and `unordered` stay. `ready_only: true` keeps only the items in `ready_now` and
 returns no `waves`. Optional `scope_node_id` limits it to a subtree (unknown id is an error).
@@ -498,6 +499,10 @@ sets `needs_review` (this is what `check_done` reports as `finish_status`). A no
 policy open (agents may complete); a project turns it on with `method_overrides.completion`
 in `config.json` or in a user method. The human UI and HTTP status control are not gated.
 
+> Changed in stage 22: `pass` on `check_deliverables`, `run_verify` and `check_dependents` is now
+> false when nothing was checked (use `state`), and `get_build_order` gains `startable` and
+> `in_flight`. `check_done.pass` keeps its meaning ("no problems found"); read its `state`.
+
 #### `check_done(node_id, worktree?, base?)`
 
 One pass/fail answer to "am I done?" for a node. It takes the files changed on the branch
@@ -505,8 +510,18 @@ One pass/fail answer to "am I done?" for a node. It takes the files changed on t
 `master`; `.arch/` is left out), checks them against the node's scope, runs drift limited to
 the node, checks the node's declared `deliverables`, flags contracts that changed after the
 node's status was last set, lists the node's `verify` commands and reports the status the
-agent may set next (`completion`). It does not run the commands (see `run_verify`). `pass`
-means no scope violation, no node drift and no missing deliverable. Read-only.
+agent may set next (`completion`). It never runs the verify commands (they are shell commands
+from the model; call `run_verify`, which is not read-only), so a node with verify commands
+reports verify as `not_run`. `pass` means no
+problem was found (no scope violation, no node drift, no missing deliverable, no failed verify):
+it is not evidence the node works. `state` is the evidence level: `pass` only when files
+changed, nothing failed and the verify commands ran and passed; otherwise `fail`, `not_run`
+(verify commands exist but were not run) or `not_configured` (nothing to check: no changed
+files, no usable base, or no verify commands). `checks` lists `{name, state, detail?}` for
+`scope`, `drift`, `deliverables` and `verify`. Read-only.
+
+- Committed work on `main` or `master`, or in a repository with neither, is invisible to the
+  default base (HEAD is the base): `scope` is then `not_configured`, never `pass`. Pass `base`.
 
 - Pass `base` (a git ref, for example the integration branch your work started from) so a
   branch that carries other nodes' commits is attributed correctly; the default merge-base
@@ -527,8 +542,9 @@ means no scope violation, no node drift and no missing deliverable. Read-only.
 
 Direct, read-only. Reports, for each path in the node's `deliverables`, `ok`, `missing`,
 `empty` (a zero-byte file, or a directory with no non-empty file) or `unsafe` (the path or a
-symlink leaves the checkout; it is never read): `{node_id, pass, declared, items:[{path, status,
-bytes}], problems}`. Pass `worktree` for a git worktree of the repository.
+symlink leaves the checkout; it is never read): `{node_id, pass, state, declared, items:[{path, status,
+bytes}], problems}`. A node that declares none is `state: not_configured` with `pass: false`:
+nothing was checked. Pass `worktree` for a git worktree of the repository.
 
 #### `run_verify(node_id, worktree?, timeout_s?)`
 
@@ -537,13 +553,15 @@ pending proposal), one at a time with `sh -c` in the checkout (the worktree when
 command has its own timeout (`timeout_s`, default 120, maximum 600). The environment is minimal:
 a fixed allowlist (`PATH` with `node_modules/.bin` prepended, `HOME`, `USER`, `LANG`, `TMPDIR`,
 Go and XDG cache variables, `CI`, ...) plus the variables the command itself names. Returns
-`{node_id, dir, pass, results:[{command, status, exit_code, duration_ms, reason?, output?,
+`{node_id, dir, pass, state, results:[{command, status, exit_code, duration_ms, reason?, output?,
 output_truncated?}], passed, failed, timed_out, not_runnable, warnings}`. `status` is `passed`,
 `failed`, `timeout` or `not_runnable`: the command is not started when a binary it runs is not
 found (a best-effort scan of the shell text, shell builtins excepted) or when a referenced
 `$VAR` or `${VAR}` is unset (a default such as `${VAR:-x}` or an assignment in the command
 counts as set). `output` is the last 8 KiB of stdout and stderr together. A timed-out command's
-process group is killed. `pass` is true only when every command passed.
+process group is killed. `state` is `pass` only when at least one command ran and every
+command passed, `fail` when any failed, timed out or was not runnable, and `not_configured`
+when the node has no verify commands; `pass` is true only for `state: pass`.
 
 Security: these are shell commands from the model, with the user's file access, and nothing
 is sandboxed beyond the environment and the timeout. Accept `verify` commands in a proposal
@@ -557,8 +575,21 @@ it, and nodes it `gates`), to see whether finishing this node broke them. At mos
 per call, within 15 minutes in total; dependents without verify commands, any beyond the cap,
 and any not run before the time budget ran out (which also makes `pass` false) are listed in
 `skipped`.
-Returns `{node_id, pass, dependents:[{node_id, report}], skipped:[{node_id, reason}],
+`state` is `fail` when any dependent failed, `not_configured` (and `pass` false) when there are no
+dependents or none had verify commands, `not_run` (and `pass` false) when a dependent with
+verify commands was skipped (cap or time budget) and none failed, and `pass` only when at least
+one ran, all that ran passed and none with verify commands was skipped.
+Returns `{node_id, pass, state, dependents:[{node_id, report}], skipped:[{node_id, reason}],
 warnings}`. Same environment, timeout and trust rules as `run_verify`.
+
+#### Ledger tools
+
+`record_review`, `record_finding`, `resolve_finding`, `record_decision`, `answer_decision`,
+`record_change_note` (append-only, not read-only annotated, safe for subagents) and `get_ledger`
+and `get_node_round` (read-only; the brief, ledger summary, done blockers and build state in one call). See [`ledger.md`](ledger.md). A finding the owner handed to an agent (`assignee: "agent"`) needs a `reason` when `resolve_finding` closes it. `update_node_status done` is refused while the ledger
+holds a blocker, an unanswered decision, a missing approve review (review-required or high risk)
+or missing passing verify evidence; the error lists the record ids. `run_verify` and
+`check_dependents` append `verify_run` records.
 
 #### `check_contract_sync(node_id, worktree?)`
 

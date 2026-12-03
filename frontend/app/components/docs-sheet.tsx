@@ -1,6 +1,5 @@
 import { useId, useRef, type RefObject } from "react";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { Sheet, sheetCardClass } from "./sheet";
 import { docsSections, inlineText, type DocBlock, type Inline } from "../docs-content";
 
 const codeClass = "rounded bg-muted px-1 py-0.5 font-mono text-[12px]";
@@ -82,14 +81,7 @@ export function DocsSheet({
     const titleId = useId();
     const closeRef = useRef<HTMLButtonElement>(null);
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Documentation
-                </h2>
-                <CloseButton label="Close documentation" onClick={onClose} buttonRef={closeRef} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <Sheet title="Documentation" closeLabel="Close documentation" closeRef={closeRef} onClose={onClose} returnFocusRef={returnFocusRef}>
                 <nav aria-label="Sections" className="mb-2">
                     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
                         {docsSections.map((section) => (
@@ -102,14 +94,13 @@ export function DocsSheet({
                     </ul>
                 </nav>
                 {docsSections.map((section) => (
-                    <section key={section.id} id={`docs-${section.id}`} aria-label={inlineText([section.title])} className="mt-6 scroll-mt-2">
+                    <section key={section.id} id={`docs-${section.id}`} aria-label={inlineText([section.title])} className={`${sheetCardClass} mt-3 scroll-mt-2 p-4`}>
                         <h3 className="text-lg font-semibold">{section.title}</h3>
                         {section.blocks.map((block, index) => (
                             <Block key={index} block={block} onOpenShortcuts={onOpenShortcuts} />
                         ))}
                     </section>
                 ))}
-            </div>
-        </Overlay>
+        </Sheet>
     );
 }

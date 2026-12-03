@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -19,6 +20,11 @@ type DoneOptions struct {
 	NodeID NodeID
 	// Base is the git ref the branch started from. Empty finds main or master.
 	Base string
+	// RunVerify also runs the node's verify commands (opt-in: they execute shell commands
+	// from the model). Without it a node with verify commands reports verify as not_run.
+	RunVerify bool
+	// VerifyTimeoutS is the per-command timeout when RunVerify is set.
+	VerifyTimeoutS int
 }
 
 // DoneViolation is one file outside the node's scope.
@@ -44,8 +50,16 @@ type DoneCompletion struct {
 
 // DoneReport is the single "am I done?" answer.
 type DoneReport struct {
-	NodeID     NodeID          `json:"node_id"`
-	Pass       bool            `json:"pass"`
+	NodeID NodeID `json:"node_id"`
+	// Pass means no problems were found (scope, drift, deliverables, and verify when run).
+	// It is not evidence that the node works: read State for that.
+	Pass bool `json:"pass"`
+	// State is the evidence level: pass only when files changed, nothing failed, and verify
+	// ran and passed. Otherwise fail, not_run (verify commands exist but were not run), or
+	// not_configured (nothing to check: no changes, no usable base, or no verify commands).
+	State string `json:"state"`
+	// Checks lists each sub-check and the state it reached.
+	Checks     []DoneCheck     `json:"checks"`
 	Base       string          `json:"base"`
 	Files      []string        `json:"files"`
 	Violations []DoneViolation `json:"scope_violations"`
@@ -139,7 +153,7 @@ func BranchFiles(dir, base string) (files []string, resolved string, err error) 
 // limited to the node, reports contract changes, and states what the completion policy
 // lets the agent do next. Pass means no scope violation and no node drift.
 func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
-	rep := DoneReport{NodeID: opts.NodeID, Files: []string{}, Violations: []DoneViolation{}, Problems: []string{}, Warnings: []string{}, Verify: []string{}}
+	rep := DoneReport{NodeID: opts.NodeID, Files: []string{}, Violations: []DoneViolation{}, Checks: []DoneCheck{}, Problems: []string{}, Warnings: []string{}, Verify: []string{}}
 	checkoutDir := opts.Root
 	if opts.FilesDir != "" {
 		top, err := resolveWorktree(opts.Root, opts.FilesDir)
@@ -153,7 +167,9 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 		return rep, err
 	}
 	rep.Base = base
-	if head, herr := revParseHead(checkoutDir); herr == nil && head == base && opts.Base == "" {
+	baseUnreliable := false
+	if head, herr := revParseHead(checkoutDir); herr == nil && head == base && opts.Base == "" && onTrunkOrNoTrunk(checkoutDir) {
+		baseUnreliable = true
 		rep.Warnings = append(rep.Warnings, "no trunk branch (main or master) to compare with, or you are on it: only uncommitted changes were checked; pass base to include committed work")
 	}
 	rep.Files = append(rep.Files, files...)
@@ -162,8 +178,18 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 	if err != nil {
 		return rep, err
 	}
+	notes := idx.changeNotesFor(opts.NodeID)
 	for _, r := range results {
 		if r.Kind != KindViolation {
+			continue
+		}
+		// An out-of-scope file that a recorded change note covers (plumbing made for this node)
+		// is allowed and reported, so the change is on the record instead of invisible.
+		// Only plumbing: a file owned by a shared node, or by no node. A note never lets a node
+		// edit another node's own files.
+		owner := idx.sharedOwnerOf(r.Path)
+		if id := coveringNote(notes, r.Path); id != "" && (owner != "" || !idx.ownedByAnyNode(r.Path)) {
+			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s is outside this node's scope but covered by change note %s", r.Path, id))
 			continue
 		}
 		v := DoneViolation{Path: r.Path}
@@ -171,6 +197,10 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 			v.Rule, v.Detail = r.Hits[0].Rule, r.Hits[0].Detail
 		}
 		rep.Violations = append(rep.Violations, v)
+		if owner != "" {
+			rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope but owned by shared node %s: record a change note (record_change_note with paths, reason and serves) and it will be allowed", r.Path, owner))
+			continue
+		}
 		rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope (%s)", r.Path, v.Rule))
 	}
 
@@ -184,6 +214,7 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 		deliverables = cloneStrings(n0.Deliverables)
 	}
 	idx.mu.Unlock()
+	driftBad := false
 	for _, u := range rep.Drift.Unmatched {
 		if globNamedByDeliverable(u.Glob, deliverables) {
 			// The file is a declared deliverable that does not exist yet; the deliverables
@@ -191,9 +222,11 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s glob %q matches no file yet; it names a declared deliverable (checked below)", u.Field, u.Glob))
 			continue
 		}
+		driftBad = true
 		rep.Problems = append(rep.Problems, fmt.Sprintf("%s glob %q matches no file yet", u.Field, u.Glob))
 	}
 	for _, o := range rep.Drift.Overlaps {
+		driftBad = true
 		rep.Problems = append(rep.Problems, fmt.Sprintf("%s is owned by several non-nested nodes", o.Path))
 	}
 
@@ -238,11 +271,74 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 		}
 	}
 	idx.mu.Unlock()
+	verifyState, verifyDetail := CheckNotConfigured, "the node has no verify commands, so nothing proves it works"
 	if len(rep.Verify) > 0 {
-		rep.Warnings = append(rep.Warnings, "run the verify commands too; check_done does not execute them")
+		verifyState, verifyDetail = CheckNotRun, "verify commands exist but were not run; call run_verify"
+		if opts.RunVerify {
+			vr, verr := RunVerify(context.Background(), idx, VerifyOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID, TimeoutS: opts.VerifyTimeoutS})
+			if verr != nil {
+				return rep, verr
+			}
+			verifyState, verifyDetail = vr.State, fmt.Sprintf("%d passed, %d failed, %d timed out, %d not runnable", vr.Passed, vr.Failed, vr.TimedOut, vr.NotRunnable)
+			if vr.State == CheckFail {
+				rep.Problems = append(rep.Problems, "verify failed: "+verifyDetail)
+			}
+		} else {
+			rep.Warnings = append(rep.Warnings, "verify commands were not run: this result is not evidence the node works")
+		}
+	} else {
+		rep.Warnings = append(rep.Warnings, "the node has no verify commands: this result is not evidence the node works")
 	}
+
+	scopeState, scopeDetail := CheckPass, fmt.Sprintf("%d changed file(s) checked", len(files))
+	switch {
+	case len(rep.Violations) > 0:
+		scopeState, scopeDetail = CheckFail, fmt.Sprintf("%d file(s) outside scope", len(rep.Violations))
+	case baseUnreliable:
+		scopeState, scopeDetail = CheckNotConfigured, "committed work is invisible: no trunk to compare with, or you are on it; pass base"
+	case len(files) == 0:
+		scopeState, scopeDetail = CheckNotConfigured, "no changed files, so nothing was checked"
+	}
+	driftState := CheckPass
+	if driftBad {
+		driftState = CheckFail
+	}
+	delivState, delivDetail := CheckNotConfigured, "the node declares no deliverables"
+	if rep.Deliverables != nil {
+		delivState, delivDetail = rep.Deliverables.State, fmt.Sprintf("%d declared", rep.Deliverables.Declared)
+	}
+	rep.Checks = append(rep.Checks,
+		DoneCheck{Name: "scope", State: scopeState, Detail: scopeDetail},
+		DoneCheck{Name: "drift", State: driftState},
+		DoneCheck{Name: "deliverables", State: delivState, Detail: delivDetail},
+		DoneCheck{Name: "verify", State: verifyState, Detail: verifyDetail},
+	)
 	rep.Pass = len(rep.Problems) == 0
+	rep.State = overallDoneState(rep.Checks, rep.Pass)
 	return rep, nil
+}
+
+// overallDoneState is fail if anything failed; pass only when scope and verify both passed
+// (deliverables and drift may be not_configured); otherwise the weaker of not_run and
+// not_configured.
+func overallDoneState(checks []DoneCheck, noProblems bool) string {
+	if !noProblems {
+		return CheckFail
+	}
+	state := map[string]string{}
+	for _, c := range checks {
+		if c.State == CheckFail {
+			return CheckFail
+		}
+		state[c.Name] = c.State
+	}
+	if state["scope"] == CheckPass && state["verify"] == CheckPass {
+		return CheckPass
+	}
+	if state["verify"] == CheckNotRun {
+		return CheckNotRun
+	}
+	return CheckNotConfigured
 }
 
 // openMilestones lists the ids of milestones that are not done.
@@ -270,9 +366,106 @@ func globNamedByDeliverable(glob string, deliverables []string) bool {
 	return false
 }
 
+// onTrunkOrNoTrunk reports whether the checkout is on main or master, or the repository has
+// neither, or shares no history with trunk: then HEAD is the base and committed work cannot be told apart from the base. On a
+// feature branch whose head equals the merge-base there is simply nothing committed yet.
+func onTrunkOrNoTrunk(dir string) bool {
+	run := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, _ := cmd.Output()
+		return strings.TrimSpace(string(out))
+	}
+	switch run("rev-parse", "--abbrev-ref", "HEAD") {
+	case "main", "master", "HEAD": // on trunk, or detached
+		return true
+	}
+	for _, cand := range []string{"main", "master", "origin/main", "origin/master"} {
+		if run("rev-parse", "--verify", "--quiet", cand) != "" {
+			// Trunk exists; unrelated history (no merge-base) still leaves HEAD as the base.
+			return run("merge-base", "HEAD", cand) == ""
+		}
+	}
+	return true
+}
+
 func revParseHead(dir string) (string, error) {
 	cmd := exec.Command("git", "rev-parse", "--verify", "--quiet", "HEAD")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+// changeNotesFor lists the change_note records that serve node id.
+func (idx *Index) changeNotesFor(id NodeID) []LedgerRecord {
+	all, err := idx.ReadLedger("")
+	if err != nil {
+		return nil
+	}
+	var out []LedgerRecord
+	for _, r := range all {
+		if r.Kind != LedgerChangeNote {
+			continue
+		}
+		for _, s := range r.Serves {
+			if s == id {
+				out = append(out, r)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// coveringNote returns the id of a change note whose paths include p (exact paths only).
+func coveringNote(notes []LedgerRecord, p string) string {
+	p = toSlash(p)
+	for _, n := range notes {
+		for _, g := range n.Paths {
+			if toSlash(g) == p {
+				return n.ID
+			}
+		}
+	}
+	return ""
+}
+
+// ownedByAnyNode reports whether any node's implementation or scope globs match p. It takes
+// the lock itself: do not call it with idx.mu held.
+func (idx *Index) ownedByAnyNode(p string) bool {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	p = toSlash(p)
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil {
+			continue
+		}
+		for _, g := range EffectiveScope(n) {
+			if ok, err := doublestar.Match(toSlash(g), p); err == nil && ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// sharedOwnerOf returns the shared node (takes the lock itself: do not call it with idx.mu
+// held), the one with shared: true, whose implementation globs match p, or "".
+func (idx *Index) sharedOwnerOf(p string) NodeID {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	p = toSlash(p)
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil || !n.Shared {
+			continue
+		}
+		for _, g := range n.Implementation {
+			if ok, err := doublestar.Match(toSlash(g), p); err == nil && ok {
+				return id
+			}
+		}
+	}
+	return ""
 }

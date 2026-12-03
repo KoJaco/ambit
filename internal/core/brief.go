@@ -79,6 +79,8 @@ func (idx *Index) Brief(id NodeID) (string, error) {
 		fmt.Fprintf(&b, "NOTE: a contract this node must honour changed after it was marked %s (git log -p .arch/ shows the change). Re-check the existing implementation against the contracts below before you continue.\n\n", n.Status)
 	}
 
+	idx.writeLedgerSection(&b, id)
+
 	allowed := EffectiveScope(n)
 	fmt.Fprintf(&b, "You may modify only files matching these globs:\n")
 	for _, g := range allowed {
@@ -516,4 +518,46 @@ func (idx *Index) writeBuildPlan(b *strings.Builder, n *Node) {
 		}
 		fmt.Fprintf(b, "\nThis node is a gate: %s wait for it. Report what you learn so they can be unblocked.\n", strings.Join(ids, ", "))
 	}
+}
+
+// writeLedgerSection says what is still open on the node in the ledger, so an agent starts
+// from what is true: open findings, unanswered owner decisions, and why done would be refused
+// for lack of verify or review evidence. Nothing is written when nothing blocks. Caller holds
+// idx.mu.
+func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
+	sum, err := idx.ledgerSummaryLocked(id)
+	if err != nil {
+		return
+	}
+	blockers, _ := idx.ledgerBlockersLocked(id)
+	if len(sum.OpenFindings) == 0 && len(sum.OpenDecisions) == 0 && len(blockers) == 0 && len(sum.TextStale) == 0 {
+		return
+	}
+	if len(sum.OpenFindings) > 0 || len(sum.OpenDecisions) > 0 || len(blockers) > 0 {
+		b.WriteString("Evidence status for this node (it cannot be done while any blocker below stands):\n")
+	} else {
+		b.WriteString("Evidence status for this node:\n")
+	}
+	for _, f := range sum.OpenFindings {
+		loc := ""
+		if f.Location != "" {
+			loc = " at " + f.Location
+		}
+		fmt.Fprintf(b, "  - finding %s [%s]%s: %s\n", f.ID, f.Severity, loc, firstLine(f.Text))
+		if f.Assignee == AssigneeAgent {
+			fmt.Fprintf(b, "    ASSIGNED TO YOU by the owner: fix it, then call resolve_finding with finding_id %s, status resolved and a reason saying what you did.\n", f.ID)
+		}
+	}
+	for _, d := range sum.OpenDecisions {
+		fmt.Fprintf(b, "  - decision %s (unanswered, do not guess): %s\n", d.ID, firstLine(d.Question))
+	}
+	if len(sum.TextStale) > 0 {
+		fmt.Fprintf(b, "  - WARNING: this node's spec or contract is out of date with a recorded finding or decision (%s). Do not trust it where it disagrees; the decision or finding wins. Read get_ledger, then propose the text update.\n", strings.Join(sum.TextStale, ", "))
+	}
+	for _, bl := range blockers {
+		if strings.HasPrefix(bl, "verify evidence") || strings.HasPrefix(bl, "review is required") {
+			fmt.Fprintf(b, "  - %s\n", bl)
+		}
+	}
+	b.WriteByte('\n')
 }

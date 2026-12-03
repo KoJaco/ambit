@@ -61,9 +61,11 @@ type VerifyResult struct {
 
 // VerifyReport is RunVerify's result.
 type VerifyReport struct {
-	NodeID  NodeID         `json:"node_id"`
-	Dir     string         `json:"dir"`
-	Pass    bool           `json:"pass"`
+	NodeID NodeID `json:"node_id"`
+	Dir    string `json:"dir"`
+	Pass   bool   `json:"pass"`
+	// State is pass, fail, or not_configured (the node has no verify commands: nothing ran).
+	State   string         `json:"state"`
 	Results []VerifyResult `json:"results"`
 	// Counts by status.
 	Passed      int      `json:"passed"`
@@ -119,7 +121,15 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 			rep.NotRunnable++
 		}
 	}
-	rep.Pass = rep.Failed == 0 && rep.TimedOut == 0 && rep.NotRunnable == 0
+	switch {
+	case rep.Failed > 0 || rep.TimedOut > 0 || rep.NotRunnable > 0:
+		rep.State = CheckFail
+	case len(cmds) == 0:
+		rep.State = CheckNotConfigured
+	default:
+		rep.State = CheckPass
+	}
+	rep.Pass = rep.State == CheckPass
 	return rep, nil
 }
 
@@ -302,6 +312,11 @@ func notRunnableReason(dir, command string) string {
 			return fmt.Sprintf("environment variable %s is not set", name)
 		}
 	}
+	return missingBinaryReason(dir, command)
+}
+
+// missingBinaryReason returns why a program the command runs cannot be found, or "".
+func missingBinaryReason(dir, command string) string {
 	for _, seg := range segmentSplit.Split(command, -1) {
 		word := firstCommandWord(seg)
 		if word == "" || shellBuiltinsAndKeywords[word] {
@@ -370,8 +385,11 @@ func binaryAvailable(dir, word string) bool {
 
 // DependentsReport is CheckDependents' result.
 type DependentsReport struct {
-	NodeID     NodeID             `json:"node_id"`
-	Pass       bool               `json:"pass"`
+	NodeID NodeID `json:"node_id"`
+	Pass   bool   `json:"pass"`
+	// State is pass only when at least one dependent's verify ran and all that ran passed;
+	// not_configured when no dependent had anything to run.
+	State      string             `json:"state"`
 	Dependents []DependentVerify  `json:"dependents"`
 	Skipped    []DependentSkipped `json:"skipped"`
 	Warnings   []string           `json:"warnings"`
@@ -440,6 +458,8 @@ func CheckDependents(ctx context.Context, idx *Index, opts VerifyOptions) (Depen
 		rep.Warnings = append(rep.Warnings, "no node depends directly on this node")
 	}
 	ran := 0
+	incomplete := false // a dependent with verify commands was not run
+	failed := false
 	deadline := time.Now().Add(dependentsBudget)
 	bctx, bcancel := context.WithDeadline(ctx, deadline)
 	defer bcancel()
@@ -458,6 +478,7 @@ func CheckDependents(ctx context.Context, idx *Index, opts VerifyOptions) (Depen
 			continue
 		case ran >= MaxDependentsRun:
 			rep.Skipped = append(rep.Skipped, DependentSkipped{NodeID: d, Reason: fmt.Sprintf("more than %d dependents; call run_verify for this one", MaxDependentsRun)})
+			incomplete = true
 			continue
 		}
 		ran++
@@ -473,15 +494,28 @@ func CheckDependents(ctx context.Context, idx *Index, opts VerifyOptions) (Depen
 				sk := budgetSkip
 				sk.NodeID = d
 				rep.Skipped = append(rep.Skipped, sk)
-				rep.Pass = false
+				incomplete = true
 				continue
 			}
 			return rep, err
 		}
-		if !vr.Pass {
-			rep.Pass = false
+		if vr.State == CheckFail {
+			failed = true
 		}
 		rep.Dependents = append(rep.Dependents, DependentVerify{NodeID: d, Report: vr})
 	}
+	switch {
+	case failed:
+		rep.State = CheckFail
+	case incomplete:
+		rep.State = CheckNotRun
+		rep.Warnings = append(rep.Warnings, "dependents with verify commands were not run (cap or time budget): not a pass")
+	case len(rep.Dependents) == 0:
+		rep.State = CheckNotConfigured
+		rep.Warnings = append(rep.Warnings, "no dependent had verify commands to run, so nothing was proven")
+	default:
+		rep.State = CheckPass
+	}
+	rep.Pass = rep.State == CheckPass
 	return rep, nil
 }

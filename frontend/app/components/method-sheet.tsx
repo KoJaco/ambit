@@ -3,8 +3,8 @@ import { Select } from "./ui/select";
 import { getMethod, getMethods, getProposalPolicy, putMethod, putProposalPolicy, type MethodDetail, type MethodSummary, type ProposalPolicyInfo } from "../api";
 import { autoAcceptCanToggle, autoAcceptHint, autoAcceptStatus } from "../auto-accept";
 import { formatRuleParams, orderRules, severityLabel, stageGateRows, switchNotice } from "../method-ui";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { Sheet, sheetCardClass } from "./sheet";
+import { ScopeCard } from "./scope-card";
 
 export const sheetButtonClass =
     "inline-flex min-h-7 min-w-6 items-center justify-center rounded-full border border-border px-3 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50";
@@ -14,16 +14,12 @@ export const sheetButtonClass =
 export function MethodSheet({
     onClose,
     onChanged,
-    onOpenCheck,
-    onOpenAccepted,
     returnFocusRef,
     version = 0,
 }: {
     onClose: () => void;
     // Called after a successful switch so the stage chip can refetch.
     onChanged: () => void;
-    onOpenCheck: () => void;
-    onOpenAccepted?: () => void;
     returnFocusRef?: RefObject<HTMLElement | null>;
     // Changes when the model or config changed elsewhere; the sheet refetches.
     version?: number;
@@ -101,14 +97,7 @@ export function MethodSheet({
     const gates = method ? stageGateRows(method.gates, method.stages, method.stage?.id) : [];
 
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Method
-                </h2>
-                <CloseButton label="Close method" onClick={onClose} buttonRef={closeRef} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <Sheet title="Method" meta={method?.name} closeLabel="Close method" closeRef={closeRef} onClose={onClose} returnFocusRef={returnFocusRef}>
                 {loadError ? (
                     <p role="alert" className="text-sm text-destructive">
                         {loadError}
@@ -117,8 +106,7 @@ export function MethodSheet({
                     <p className="text-sm text-muted-foreground">Loading method.</p>
                 ) : (
                     <>
-                        <p className="text-sm font-semibold">{method.name}</p>
-                        <p className="mt-1 text-sm text-muted-foreground">{method.description}</p>
+                        <p className="text-sm text-muted-foreground">{method.description}</p>
 
                         <div className="mt-4 flex flex-wrap items-end gap-2">
                             <div className="flex flex-col gap-1">
@@ -136,7 +124,7 @@ export function MethodSheet({
                                         setNotice("");
                                     }}
                                     className="min-h-7 min-w-40"
-                                    options={methods.map((m) => ({ value: m.id, label: `${m.name}${m.active ? " (current)" : ""}` }))}
+                                    options={methods.map((m) => ({ value: m.id, label: m.name }))}
                                 />
                             </div>
                             <button
@@ -165,14 +153,14 @@ export function MethodSheet({
                             {notice}
                         </p>
 
-                        <details className="mt-4 rounded-[14px] border border-border px-3 py-2">
+                        <details className={`${sheetCardClass} mt-4 px-3 py-2`}>
                             <summary className="min-h-6 cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                                 Guidance
                             </summary>
                             <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{method.guidance}</p>
                         </details>
 
-                        <section aria-labelledby={`${selectId}-rules`} className="mt-5">
+                        <section aria-labelledby={`${selectId}-rules`} className={`${sheetCardClass} mt-3 p-3`}>
                             <h3 id={`${selectId}-rules`} className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                 Lint rules
                             </h3>
@@ -206,22 +194,14 @@ export function MethodSheet({
                             </p>
                         </section>
 
-                        <section aria-labelledby={`${selectId}-gates`} className="mt-5">
+                        <section aria-labelledby={`${selectId}-gates`} className={`${sheetCardClass} mt-3 p-3`}>
                             <h3 id={`${selectId}-gates`} className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                 Stage gates
                             </h3>
-                            {method.stage ? (
-                                <p className="mb-2 text-sm">
-                                    Current stage: <span className="font-medium">{method.stage.name}</span>
-                                    {gates.find((g) => g.current)?.statuses.length === 0 ? (
-                                        <span className="text-muted-foreground">. No gate applies right now.</span>
-                                    ) : null}
-                                </p>
-                            ) : null}
                             {gates.length === 0 ? (
                                 <p className="text-sm text-muted-foreground">This method has no stages.</p>
                             ) : (
-                                <ul className="flex flex-col gap-1 text-sm">
+                                <ul className="flex list-none flex-col gap-1 p-0 text-sm">
                                     {gates.map((g) => (
                                         <li key={g.id} aria-current={g.current ? "step" : undefined} className={g.current ? "rounded-lg border border-foreground/60 bg-accent px-2 py-1" : "px-2 py-1"}>
                                             <span className="font-medium">{g.stage}</span>
@@ -239,7 +219,7 @@ export function MethodSheet({
                         </section>
 
                         {policy ? (
-                            <section aria-labelledby={`${selectId}-auto`} className="mt-5">
+                            <section aria-labelledby={`${selectId}-auto`} className={`${sheetCardClass} mt-3 p-3`}>
                                 <h3 id={`${selectId}-auto`} className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                                     Architect auto-accept
                                 </h3>
@@ -286,33 +266,9 @@ export function MethodSheet({
                             </section>
                         ) : null}
 
-                        <div className="mt-5 border-t border-border pt-3">
-                            <button
-                                type="button"
-                                className={sheetButtonClass}
-                                onClick={() => {
-                                    onClose();
-                                    onOpenCheck();
-                                }}
-                            >
-                                Open model check
-                            </button>
-                            {onOpenAccepted ? (
-                                <button
-                                    type="button"
-                                    className={`${sheetButtonClass} ml-2`}
-                                    onClick={() => {
-                                        onClose();
-                                        onOpenAccepted();
-                                    }}
-                                >
-                                    Architect accepted
-                                </button>
-                            ) : null}
-                        </div>
+                        <ScopeCard />
                     </>
                 )}
-            </div>
-        </Overlay>
+        </Sheet>
     );
 }

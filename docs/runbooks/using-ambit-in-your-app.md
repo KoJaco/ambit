@@ -71,6 +71,13 @@ embeds no absolute path, so it keeps working after upgrades. It refuses to overw
 existing hook. Like `ambit check`, it exits non-zero only on errors, so out-of-scope files
 do not block a commit.
 
+## Worktrees outside the project root
+
+Agent worktrees created outside the project directory bypass relative deny rules in the
+harness settings (the rules resolve against the project root). Create worktrees under the
+project (for example `.worktrees/`, gitignored) or use absolute deny rules. `check_done` takes
+`worktree` to inspect one, and pass `base` when the branch started from an integration branch.
+
 ## What to commit in `.arch/`
 
 Commit: `.arch/nodes/*.json`, `.arch/nodes/*.md`, `.arch/index.json`, `.arch/config.json`.

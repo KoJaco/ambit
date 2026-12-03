@@ -16,8 +16,8 @@ import {
     RouteIcon,
     RedoIcon,
     ScanSearchIcon,
-    ScrollTextIcon,
     UndoIcon,
+    InboxIcon,
 } from "lucide-react";
 import { StructurePanel } from "./structure-panel";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -26,7 +26,8 @@ import { ProjectRulesSheet } from "./project-rules";
 import { MethodSheet } from "./method-sheet";
 import { ModelCheckSheet } from "./model-check-sheet";
 import { RunPlanSheet } from "./run-plan-sheet";
-import { ArchitectAcceptedSheet } from "./architect-accepted-sheet";
+import { InboxSheet } from "./inbox-sheet";
+import { useInboxCount } from "../hooks/use-inbox-count";
 import { StageControl } from "./stage-control";
 import { groupButtonLabel } from "../canvas-structure";
 import { barStore, escapeAction, focusAfterTransition, resolveBarMode } from "../bottom-bar";
@@ -39,7 +40,7 @@ import {
 } from "../shortcuts";
 import styles from "./overlay.module.css";
 
-type Panel = "shortcuts" | "docs" | "rules" | "method" | "check" | "plan" | "accepted";
+type Panel = "shortcuts" | "docs" | "rules" | "method" | "check" | "plan" | "inbox";
 
 type ControlButtonConfig = {
     tool: ControlBarTool;
@@ -142,8 +143,18 @@ function BarButton({
     );
 }
 
-function Divider() {
-    return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-foreground/25" />;
+// Count circle above and right of a bar icon. The button's label carries the number for
+// screen readers, so this is hidden from them.
+function CountBadge({ count }: { count: number }) {
+    if (count <= 0) return null;
+    return (
+        <span
+            aria-hidden
+            className="pointer-events-none absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground"
+        >
+            {count > 99 ? "99+" : count}
+        </span>
+    );
 }
 
 const pillClass =
@@ -197,7 +208,7 @@ export function ControlBar({
     const methodButtonRef = useRef<HTMLButtonElement>(null);
     const checkButtonRef = useRef<HTMLButtonElement>(null);
     const planButtonRef = useRef<HTMLButtonElement>(null);
-    const acceptedButtonRef = useRef<HTMLButtonElement>(null);
+    const inboxButtonRef = useRef<HTMLButtonElement>(null);
     const groupButtonRef = useRef<HTMLButtonElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
     const prevMode = useRef(mode);
@@ -216,6 +227,10 @@ export function ControlBar({
         else if (target === "selected-tool")
             toolbarRef.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
     }, [mode]);
+
+    // Ledger actions taken in the Inbox emit no model event, so closing it also recounts.
+    const [inboxClosed, setInboxClosed] = useState(0);
+    const waiting = useInboxCount(externalVersion + inboxClosed);
 
     function handleButtonClick(tool: ControlBarTool) {
         switch (tool) {
@@ -311,7 +326,7 @@ export function ControlBar({
         content = (
             <div ref={toolbarRef} role="toolbar" aria-label="Canvas tools" className="flex items-center">
                 {Object.entries(CONTROL_BUTTON_GROUPS).map(([groupKey, groupButtons]) => (
-                    <div key={groupKey} className="flex items-center gap-0.5">
+                    <div key={groupKey} className="mr-2 flex items-center gap-0.5">
                         {groupButtons.map(({ tool, label, displayTitle, shortcut }) => {
                             const isTool = tool === "grab" || tool === "pointer";
                             const detail = tool === "undo" ? undoLabel : tool === "redo" ? redoLabel : null;
@@ -330,9 +345,15 @@ export function ControlBar({
                                 </BarButton>
                             );
                         })}
-                        <Divider />
                     </div>
                 ))}
+                <div className="ml-2 mr-4">
+                    <StageControl
+                        version={configVersion + externalVersion}
+                        onChanged={() => setConfigVersion((n) => n + 1)}
+                        onOpenCheck={() => openPanel("check", checkButtonRef.current)}
+                    />
+                </div>
                 <div className="flex items-center gap-0.5">
                     {reviewCount > 0 && onOpenReview ? (
                         <span className="relative inline-flex">
@@ -343,19 +364,9 @@ export function ControlBar({
                             >
                                 <ClipboardCheckIcon className="h-4 w-4" />
                             </BarButton>
-                            <span
-                                aria-hidden
-                                className="pointer-events-none absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground"
-                            >
-                                {reviewCount}
-                            </span>
+                            <CountBadge count={reviewCount} />
                         </span>
                     ) : null}
-                    <StageControl
-                        version={configVersion + externalVersion}
-                        onChanged={() => setConfigVersion((n) => n + 1)}
-                        onOpenCheck={() => openPanel("check", checkButtonRef.current)}
-                    />
                     <BarButton
                         label="Method"
                         tooltip="Method"
@@ -383,15 +394,18 @@ export function ControlBar({
                     >
                         <RouteIcon className="h-4 w-4" />
                     </BarButton>
-                    <BarButton
-                        label="Architect accepted"
-                        tooltip="Architect accepted"
-                        buttonRef={acceptedButtonRef}
-                        haspopup="dialog"
-                        onClick={() => openPanel("accepted", acceptedButtonRef.current)}
-                    >
-                        <ScrollTextIcon className="h-4 w-4" />
-                    </BarButton>
+                    <span className="relative inline-flex">
+                        <BarButton
+                            label={waiting > 0 ? `Inbox, ${waiting} waiting` : "Inbox"}
+                            tooltip="Inbox"
+                            buttonRef={inboxButtonRef}
+                            haspopup="dialog"
+                            onClick={() => openPanel("inbox", inboxButtonRef.current)}
+                        >
+                            <InboxIcon className="h-4 w-4" />
+                        </BarButton>
+                        <CountBadge count={waiting} />
+                    </span>
                     <BarButton
                         label="Project rules"
                         tooltip="Project rules"
@@ -447,8 +461,6 @@ export function ControlBar({
                     version={configVersion + externalVersion}
                     onClose={() => setPanel(null)}
                     onChanged={() => setConfigVersion((n) => n + 1)}
-                    onOpenCheck={() => openPanel("check", methodButtonRef.current)}
-                    onOpenAccepted={() => openPanel("accepted", methodButtonRef.current)}
                     returnFocusRef={lastPanelOpener}
                 />
             ) : null}
@@ -456,8 +468,15 @@ export function ControlBar({
             {panel === "plan" ? (
                 <RunPlanSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
             ) : null}
-            {panel === "accepted" ? (
-                <ArchitectAcceptedSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
+            {panel === "inbox" ? (
+                <InboxSheet
+                    onClose={() => {
+                        setPanel(null);
+                        setInboxClosed((n) => n + 1);
+                    }}
+                    returnFocusRef={lastPanelOpener}
+                    version={externalVersion}
+                />
             ) : null}
             {panel === "docs" ? (
                 <DocsSheet
