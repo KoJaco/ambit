@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/KoJaco/ambit/internal/core"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -16,7 +17,7 @@ const ledgerGuidance = "Evidence is recorded in the committed ledger (.arch/ledg
 const (
 	recordReviewDescription     = "Record the verdict of a review of a node (approve, changes or blocker) with the commit you reviewed and the ids of the findings it produced. Append-only. " + ledgerGuidance
 	recordFindingDescription    = "Record a finding about a node: severity blocker (the node must not be done), major or minor, a location (path:line) and what is wrong. Returns its id. Append-only. " + ledgerGuidance
-	resolveFindingDescription   = "Set a finding to resolved, waived (needs a reason) or open again, by finding id. Append-only: a new status record is written; the finding itself is never edited. " + ledgerGuidance
+	resolveFindingDescription   = "Set a finding to resolved, waived (needs a reason) or open again, by finding id. Append-only: a new status record is written; the finding itself is never edited. A finding the owner assigned to an agent (assignee agent) needs a reason saying what you did when you resolve it. " + ledgerGuidance
 	recordDecisionDescription   = "Record an owner decision that is still open: the question and the nodes it affects. The affected nodes cannot be done until answer_decision answers it. Use this instead of leaving the question in chat. " + ledgerGuidance
 	answerDecisionDescription   = "Answer an open decision by id (the owner's answer, and who gave it). " + ledgerGuidance
 	recordChangeNoteDescription = "Record an out-of-scope change made for a node's sake (plumbing, manifests, route mounts, docs): the paths, why, and which nodes it serves, so it is not invisible. " + ledgerGuidance
@@ -44,7 +45,7 @@ type recordFindingIn struct {
 type resolveFindingIn struct {
 	FindingID string `json:"finding_id" jsonschema:"id of the finding"`
 	Status    string `json:"status" jsonschema:"resolved, waived or open"`
-	Reason    string `json:"reason,omitempty" jsonschema:"required when waived"`
+	Reason    string `json:"reason,omitempty" jsonschema:"required when waived, and when resolving a finding assigned to an agent: what was done"`
 	Commit    string `json:"commit,omitempty" jsonschema:"the commit that fixed it"`
 	By        string `json:"by,omitempty" jsonschema:"who changed the status"`
 }
@@ -116,7 +117,21 @@ func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequ
 	if rec.Kind != core.LedgerFinding {
 		return nil, ledgerRecordOut{}, fmt.Errorf("%q is a %s record, not a finding", in.FindingID, rec.Kind)
 	}
-	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFindingStatus, NodeID: rec.NodeID, Ref: in.FindingID, Status: in.Status, Reason: in.Reason, Commit: in.Commit, By: in.By})
+	assignee := ""
+	sum, err := e.idx.LedgerSummaryFor(rec.NodeID)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	for _, f := range sum.OpenFindings {
+		if f.ID == in.FindingID {
+			assignee = f.Assignee
+		}
+	}
+	// A close keeps the mark so the owner is told; re-opening keeps the finding assigned.
+	if assignee == core.AssigneeAgent && in.Status != core.FindingOpen && strings.TrimSpace(in.Reason) == "" {
+		return nil, ledgerRecordOut{}, fmt.Errorf("finding %q was assigned to you: give a reason saying what you did", in.FindingID)
+	}
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFindingStatus, NodeID: rec.NodeID, Ref: in.FindingID, Status: in.Status, Assignee: assignee, Reason: in.Reason, Commit: in.Commit, By: in.By})
 }
 
 func (e *toolEnv) handleRecordDecision(_ context.Context, _ *sdkmcp.CallToolRequest, in recordDecisionIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {

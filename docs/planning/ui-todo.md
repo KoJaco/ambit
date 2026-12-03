@@ -19,6 +19,15 @@ the final styling pass; these are the structure and behaviour changes asked for.
 - [x] **Ready now folded in.** Section and summary removed; counts shown for all waves and per wave.
 - [x] **Header.** Refresh is an icon button beside close.
 
+## Style pass 2
+
+- [x] **Agent hand-off.** Mark resolved is the owner's; "Ask agent to resolve" assigns the finding (stays open), with Copy prompt and Take back. Agent closes need a reason and show under "For your information".
+- [x] **Side sheets** share one frame modelled on the Inbox. Inbox rows have a type icon.
+- [x] **Method.** Cards for lint rules, stage gates, auto-accept and model scope; redundant text removed.
+- [x] **Model check.** Refresh in the header; intro and counts line removed.
+- [x] **Inspector.** Select icons, grouped Settings surface (Advanced), full-width empty add buttons, Danger zone with confirm dialog.
+- [x] **Canvas.** Status icon on node cards; bottom bar grouped around the stage without dividers; Nodes and Parts tabs always shown.
+
 ## Notes
 - Source: `frontend/app/components/inbox-sheet.tsx`, `frontend/app/inbox.ts` (row ordering and `blockingText` already exist), `frontend/app/components/ControlBar.tsx` (the button).
 - The count for the badge is `buildInbox(...).length`; keep it a pure function so it can be tested without a DOM.

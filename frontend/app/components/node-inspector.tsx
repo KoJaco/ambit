@@ -21,16 +21,16 @@ import { history } from "../history";
 import { checkNodeDelete, deleteNodeUndoable, nodeDeleteMessage } from "../delete-actions";
 import { assignmentLabel, assignmentState } from "../assignment";
 import {
-    nodeDotClass,
     nodeGlyphClass,
     resolveIconComponent,
     resolveNodeColor,
     statusLabel,
-    statusTone,
 } from "../node-presentation";
 import { previewScope } from "../scope-preview";
 import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
+import { Overlay } from "./overlay";
+import { StatusIcon } from "./status-icon";
 import { NodeEvidence, evidenceSummary, useNodeLedger } from "./node-evidence";
 import { PanelHeaderActions, RightRailPanel } from "./right-rail-panel";
 import { nodeSettingsSummary } from "../node-settings";
@@ -87,6 +87,7 @@ export default function NodeInspector({
     const [buildOrder, setBuildOrder] = useState<BuildOrder | null>(null);
     const [allNodes, setAllNodes] = useState<DependsOption[] | null>(null);
     const [presentationTouched, setPresentationTouched] = useState(false);
+    const cancelDeleteRef = useRef<HTMLButtonElement>(null);
     const [deletePlan, setDeletePlan] = useState<{ count: number } | null>(null);
     const [deleteBusy, setDeleteBusy] = useState(false);
     const seenDeleteRequest = useRef(deleteRequest);
@@ -344,7 +345,7 @@ export default function NodeInspector({
     );
 
     return (
-        <RightRailPanel label="Inspector" className="overflow-hidden" onPointerDown={() => onFocus?.()}>
+        <RightRailPanel label="Inspector" className="!overflow-hidden" onPointerDown={() => onFocus?.()}>
             {header}
             {confirmClose ? (
                 <div
@@ -386,7 +387,7 @@ export default function NodeInspector({
             ) : null}
             {node && preview ? (
                 <>
-                    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-1 [scrollbar-gutter:stable]">
+                    <div className="relative flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-1 [scrollbar-gutter:stable]">
                         <div className="flex flex-col gap-2">
                             <input
                                 aria-label="Name"
@@ -420,17 +421,32 @@ export default function NodeInspector({
                                 Status
                             </label>
                             <div className="flex items-center gap-2">
-                                <span className={nodeDotClass(statusTone(node.status))} aria-hidden />
                                 <Select
                                     id={`${uid}-status`}
                                     className="flex-1"
                                     value={node.status}
                                     onChange={(status) => setNode({ ...node, status })}
-                                    options={statusOptions(node.status).map((status) => ({ value: status, label: statusLabel(status) }))}
+                                    options={statusOptions(node.status).map((status) => ({ value: status, label: statusLabel(status), icon: <StatusIcon status={status} /> }))}
                                 />
                             </div>
                         </div>
                         <CollapsibleSection
+                            title="Evidence"
+                            id={`${reviewId}-evidence`}
+                            open={evidenceOpen}
+                            onToggle={() => setEvidenceOpen((open) => !open)}
+                            maxHeightClass="max-h-[60vh]"
+                            summary={<span className="text-xs text-muted-foreground">{evidenceSummary(ledger.data?.summary)}</span>}
+                        >
+                            <NodeEvidence summary={ledger.data?.summary} records={ledger.data?.records ?? []} error={ledger.error} />
+                        </CollapsibleSection>
+                        <section aria-labelledby={`${uid}-settings`} className="flex shrink-0 flex-col gap-2">
+                            <h3 id={`${uid}-settings`} className={sectionLabelClass}>
+                                Settings
+                            </h3>
+                            <div className="divide-y divide-border overflow-hidden rounded-[14px] border border-border">
+                        <CollapsibleSection
+                            flat
                             title="Contract"
                             id={contractId}
                             open={contractOpen || errorTarget === "contract"}
@@ -445,6 +461,7 @@ export default function NodeInspector({
                             />
                         </CollapsibleSection>
                         <CollapsibleSection
+                            flat
                             title="Depends on"
                             id={dependsId}
                             open={dependsOpen || errorTarget === "depends"}
@@ -464,6 +481,7 @@ export default function NodeInspector({
                             />
                         </CollapsibleSection>
                         <CollapsibleSection
+                            flat
                             title="Review"
                             id={reviewId}
                             open={reviewOpen || errorTarget === "review"}
@@ -480,16 +498,7 @@ export default function NodeInspector({
                             />
                         </CollapsibleSection>
                         <CollapsibleSection
-                            title="Evidence"
-                            id={`${reviewId}-evidence`}
-                            open={evidenceOpen}
-                            onToggle={() => setEvidenceOpen((open) => !open)}
-                            maxHeightClass="max-h-[60vh]"
-                            summary={<span className="text-xs text-muted-foreground">{evidenceSummary(ledger.data?.summary)}</span>}
-                        >
-                            <NodeEvidence summary={ledger.data?.summary} records={ledger.data?.records ?? []} error={ledger.error} />
-                        </CollapsibleSection>
-                        <CollapsibleSection
+                            flat
                             title="Appearance"
                             id={appearanceId}
                             open={appearanceOpen}
@@ -511,7 +520,8 @@ export default function NodeInspector({
                             />
                         </CollapsibleSection>
                         <CollapsibleSection
-                            title="Node settings"
+                            flat
+                            title="Advanced"
                             id={settingsId}
                             open={settingsOpen}
                             onToggle={() => setSettingsOpen((open) => !open)}
@@ -652,40 +662,50 @@ export default function NodeInspector({
                                             </div>
                                         </div>
                         </CollapsibleSection>
-                        <div className="flex flex-col gap-2">
-                            {deletePlan ? (
-                                <div role="alertdialog" aria-label="Confirm delete" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-                                    <p className="text-destructive">{nodeDeleteMessage(node.name, deletePlan.count)}</p>
-                                    <div className="mt-2 flex gap-2">
+                            </div>
+                        </section>
+                        <section aria-labelledby={`${uid}-danger`} className="shrink-0 rounded-[14px] border border-destructive/40 bg-destructive/5 p-3">
+                            <h3 id={`${uid}-danger`} className="text-xs font-medium uppercase tracking-wide text-destructive">
+                                Danger zone
+                            </h3>
+                            <p className="mt-1 text-xs text-muted-foreground">Deleting removes this node from the model.</p>
+                            <button
+                                type="button"
+                                disabled={deleteBusy}
+                                className="mt-2 rounded-full border border-destructive/40 bg-card px-3 py-1.5 text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-50"
+                                onClick={() => void startDelete()}
+                            >
+                                Delete node…
+                            </button>
+                        </section>
+                        {deletePlan ? (
+                            <Overlay variant="dialog" labelledBy={`${uid}-confirm`} onClose={() => setDeletePlan(null)} initialFocusRef={cancelDeleteRef}>
+                                <div className="p-5 text-sm">
+                                    <h2 id={`${uid}-confirm`} className="text-base font-semibold">
+                                        Delete {node.name}?
+                                    </h2>
+                                    <p className="mt-2">{nodeDeleteMessage(node.name, deletePlan.count)}</p>
+                                    <div className="mt-4 flex justify-end gap-2">
                                         <button
+                                            ref={cancelDeleteRef}
                                             type="button"
-                                            autoFocus
-                                            disabled={deleteBusy}
-                                            className="rounded-lg bg-destructive px-3 py-1.5 text-destructive-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-50"
-                                            onClick={() => void confirmDelete()}
-                                        >
-                                            Confirm delete
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="rounded-lg border border-border px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+                                            className="rounded-full border border-border px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                                             onClick={() => setDeletePlan(null)}
                                         >
                                             Cancel
                                         </button>
+                                        <button
+                                            type="button"
+                                            disabled={deleteBusy}
+                                            className="rounded-full bg-destructive px-3 py-1.5 text-destructive-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-50"
+                                            onClick={() => void confirmDelete()}
+                                        >
+                                            Delete node
+                                        </button>
                                     </div>
                                 </div>
-                            ) : (
-                                <button
-                                    type="button"
-                                    disabled={deleteBusy}
-                                    className="self-start rounded-lg border border-destructive/40 px-3 py-1.5 text-sm text-destructive hover:bg-destructive/5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary disabled:opacity-50"
-                                    onClick={() => void startDelete()}
-                                >
-                                    Delete node…
-                                </button>
-                            )}
-                        </div>
+                            </Overlay>
+                        ) : null}
                     </div>
                     <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border pt-3">
                         <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">

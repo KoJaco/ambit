@@ -207,7 +207,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
                 onClick={() => (open ? close(false) : openList())}
                 onKeyDown={onTriggerKeyDown}
             >
-                <span className="min-w-0 truncate">{selected?.label ?? ""}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                    {selected?.icon}
+                    <span className="truncate">{selected?.label ?? ""}</span>
+                </span>
                 <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             </button>
             {portalTarget
@@ -248,7 +251,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
                                   onPointerMove={() => !option.disabled && setActive(index)}
                                   onClick={() => choose(index)}
                               >
-                                  <span className="min-w-0 break-words">{option.label}</span>
+                                  <span className="flex min-w-0 items-center gap-2">
+                                      {option.icon}
+                                      <span className="break-words">{option.label}</span>
+                                  </span>
                                   {option.value === value ? <CheckIcon className="size-4 shrink-0 text-primary" aria-hidden /> : null}
                               </li>
                           ))}

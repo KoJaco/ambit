@@ -28,7 +28,7 @@ they do not know, so a newer schema never breaks an older reader.
 |---|---|---|
 | `review` | node_id, verdict (`approve`/`changes`/`blocker`), by | A review of the node at `commit`; optional `finding_ids`. |
 | `finding` | node_id, severity (`blocker`/`major`/`minor`), text | Something wrong. Optional `location` (path:line), `commit`. |
-| `finding_status` | ref (finding id), status (`open`/`resolved`/`waived`) | Latest wins. `waived` needs `reason`. |
+| `finding_status` | ref (finding id), status (`open`/`resolved`/`waived`) | Latest wins. `waived` needs `reason`. Optional `assignee: "agent"` (see below). |
 | `verify_run` | node_id, command, result (`passed`/`failed`/`timeout`/`not_runnable`/`not_configured`) | One command run at `commit`. Written by `run_verify` and `check_dependents`. |
 | `decision` | question | An owner decision that is open. `affects` lists nodes that cannot be done until it is answered. |
 | `decision_answer` | ref (decision id), answer | Answers a decision. |
@@ -51,6 +51,18 @@ Known limits: the fingerprint includes every relationship contract the node is a
 editing an unrelated edge contract also clears the debt; a rename does not carry the debt (ledger
 records are keyed by node id and are orphaned on rename); a `text_sync` answer has no explicit close
 (edit the text); a finding marks only its own node.
+
+## Handing a finding to an agent (`assignee`)
+
+A `finding_status` with `status: open` and `assignee: "agent"` hands the finding to an agent. It is
+still open: the done gate and every reader treat it as before. The node's brief marks it
+"ASSIGNED TO YOU", and `open_findings` carries `assignee`. A later `open` record without
+`assignee` takes it back. When `resolve_finding` closes an assigned finding it requires a `reason`
+(what was done) and keeps `assignee: "agent"` on the closing record; `GET /findings` lists those
+as `agent_closed: [{finding, closing}]`.
+
+Limits: nothing wakes or messages an agent. It learns of the hand-off when it next reads the
+node's brief or ledger.
 
 ## Change notes and shared files
 
@@ -99,7 +111,7 @@ ledger is evidence, not a security boundary. See the CI runbook.
 ## HTTP
 
 - `GET /ledger[?node=<id>]` returns `{records, summary?}`.
-- `GET /findings` returns `{findings, decisions, done_blockers}`: every open finding and unanswered decision, and for each node awaiting review the reasons the done gate would refuse (absent = it would pass).
+- `GET /findings` returns `{findings, decisions, done_blockers, text_stale, agent_closed}`: every open finding and unanswered decision, and for each node awaiting review the reasons the done gate would refuse (absent = it would pass).
 - `POST /ledger/{kind}` appends a record (`review`, `finding`, `finding_status`,
   `decision`, `decision_answer`, `change_note`; not `verify_run`, which only `run_verify` and
   `check_dependents` write, and not `override`) and returns it with 201; 400 on a bad record.

@@ -102,3 +102,62 @@ func TestGetNodeRoundAndTextSyncOverMCP(t *testing.T) {
 		t.Fatalf("%v", round)
 	}
 }
+
+func TestAgentHandoffRequiresANoteAndIsReported(t *testing.T) {
+	s, idx, _ := planSession(t)
+	node := firstNode(t, idx)
+	f, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: node, Severity: core.SeverityBlocker, Text: "double refund"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFindingStatus, Ref: f.ID, Status: core.FindingOpen, Assignee: core.AssigneeAgent, By: "ui"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Still open, marked, and said so in the brief.
+	open, _, err := idx.OpenLedgerItems()
+	if err != nil || len(open) != 1 || open[0].Assignee != core.AssigneeAgent {
+		t.Fatalf("%v %+v", err, open)
+	}
+	brief, err := idx.Brief(node)
+	if err != nil || !strings.Contains(brief, "ASSIGNED TO YOU") {
+		t.Fatalf("%v %s", err, brief)
+	}
+
+	res, err := s.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "resolve_finding", Arguments: map[string]any{"finding_id": f.ID, "status": "resolved"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("resolving an assigned finding without a note must fail: %v %+v", err, res)
+	}
+	callTool(t, s, "resolve_finding", map[string]any{"finding_id": f.ID, "status": "resolved", "reason": "made refunds idempotent", "by": "dev"})
+
+	closed, err := idx.AgentClosedFindings()
+	if err != nil || len(closed) != 1 || closed[0].Finding.ID != f.ID || closed[0].Closing.Reason != "made refunds idempotent" {
+		t.Fatalf("%v %+v", err, closed)
+	}
+}
+
+func TestTakenBackFindingIsNotReportedAsAgentClosed(t *testing.T) {
+	_, idx, _ := planSession(t)
+	node := firstNode(t, idx)
+	f, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: node, Severity: core.SeverityMinor, Text: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []core.LedgerRecord{
+		{Status: core.FindingOpen, Assignee: core.AssigneeAgent},
+		{Status: core.FindingOpen},
+		{Status: core.FindingResolved},
+	} {
+		r.Kind, r.Ref = core.LedgerFindingStatus, f.ID
+		if _, err := idx.AppendLedger(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if closed, err := idx.AgentClosedFindings(); err != nil || len(closed) != 0 {
+		t.Fatalf("%v %+v", err, closed)
+	}
+	bad := core.LedgerRecord{Kind: core.LedgerFindingStatus, Ref: f.ID, Status: core.FindingOpen, Assignee: "bob"}
+	if _, err := idx.AppendLedger(bad); err == nil {
+		t.Fatal("an unknown assignee must be rejected")
+	}
+}

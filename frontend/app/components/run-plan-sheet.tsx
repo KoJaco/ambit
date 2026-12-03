@@ -4,8 +4,7 @@ import { getBuildOrder, putGate, type BuildClass, type BuildItem, type BuildOrde
 import { CLASS_LABEL, chipDescription, defaultWave, earlierWavesNote, gateRowLabel, groupGates, remainingGates, waveColumns, waveSummary, withGateCleared, type WaveColumn } from "../run-plan";
 import { nextTab } from "../sidebar-tabs";
 import { blockingText } from "../inbox";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { Sheet } from "./sheet";
 import { CollapsibleSection } from "./collapsible-section";
 import { Notice } from "./notice";
 import { RefreshButton } from "./refresh-button";
@@ -189,17 +188,15 @@ export function RunPlanSheet({
     const checkboxClass = "mt-0.5 size-4 shrink-0 accent-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Run plan
-                </h2>
-                <div className="flex items-center gap-1">
-                    <RefreshButton label="Refresh run plan" onClick={() => setReload((n) => n + 1)} />
-                    <CloseButton label="Close run plan" onClick={onClose} buttonRef={closeRef} />
-                </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <Sheet
+            title="Run plan"
+            meta={plan ? `${plan.startable?.length ?? 0} can start` : null}
+            actions={<RefreshButton label="Refresh run plan" onClick={() => setReload((n) => n + 1)} />}
+            closeLabel="Close run plan"
+            closeRef={closeRef}
+            onClose={onClose}
+            returnFocusRef={returnFocusRef}
+        >
                 <p className="text-sm text-muted-foreground">The advisory build order from dependencies and gates. It never blocks your work.</p>
                 <p role="status" aria-live="polite" className={plan || error ? "sr-only" : "mt-3 text-sm font-medium"}>
                     {error ? "" : plan ? "Run plan loaded" : loading ? "Loading run plan" : ""}
@@ -211,7 +208,7 @@ export function RunPlanSheet({
                 ) : null}
 
                 {plan ? (
-                    <div className="mt-3 flex flex-col gap-3">
+                    <div className="mt-3 flex flex-col gap-3 [&>div]:bg-card [&>div]:shadow">
                         <CollapsibleSection title="Waves" id={`${titleId}-waves`} maxHeightClass="max-h-none" open={open.waves} onToggle={() => toggleSection("waves")}>
                             <Waves plan={plan} nameOf={nameOf} />
                         </CollapsibleSection>
@@ -271,7 +268,6 @@ export function RunPlanSheet({
                         </CollapsibleSection>
                     </div>
                 ) : null}
-            </div>
-        </Overlay>
+        </Sheet>
     );
 }

@@ -883,6 +883,8 @@ export type LedgerKind = "review" | "finding" | "finding_status" | "verify_run" 
 export type FindingSeverity = "blocker" | "major" | "minor";
 
 export type LedgerRecord = {
+    // finding_status and finding views: "agent" when the finding is handed to an agent.
+    assignee?: string;
     id: string;
     kind: LedgerKind;
     node_id?: string;
@@ -930,12 +932,12 @@ export function getLedger(nodeId: string, signal?: AbortSignal): Promise<{ recor
 
 // Every open finding and unanswered decision in the project.
 // done_blockers: for each node awaiting review, why the server would refuse done (absent = it would pass).
-export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[]; done_blockers: Record<string, string[]>; text_stale: Record<string, string[]> }> {
+export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[]; done_blockers: Record<string, string[]>; text_stale: Record<string, string[]>; agent_closed?: AgentClosedFinding[] }> {
     return send("/findings", { signal });
 }
 
 export type LedgerPost =
-    | { kind: "finding_status"; ref: string; status: "resolved" | "waived" | "open"; reason?: string; by?: string }
+    | { kind: "finding_status"; ref: string; status: "resolved" | "waived" | "open"; assignee?: "agent"; reason?: string; by?: string }
     | { kind: "decision_answer"; ref: string; answer: string; by?: string }
     | { kind: "finding"; node_id: string; severity: FindingSeverity; text: string; location?: string; by?: string; text_sync?: boolean }
     | { kind: "review"; node_id: string; verdict: "approve" | "changes" | "blocker"; by: string; commit?: string };
@@ -948,3 +950,5 @@ export function postLedger(rec: LedgerPost): Promise<LedgerRecord> {
         body: JSON.stringify(body),
     });
 }
+
+export type AgentClosedFinding = { finding: LedgerRecord; closing: LedgerRecord };

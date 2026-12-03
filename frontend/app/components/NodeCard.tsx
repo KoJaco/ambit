@@ -7,6 +7,7 @@ import type { CanvasNodeType } from "../canvas-presentation";
 import { fullSummaryText } from "../node-card-summary";
 import type { ExternalNodeData } from "./flow/external-node";
 import { AgentChip } from "./agent-chip";
+import { StatusIcon } from "./status-icon";
 import { Tooltip } from "./tooltip";
 import {
     nodeDotClass,
@@ -102,7 +103,7 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                 )}
             >
                 <Handle type="target" position={Position.Left} />
-                <div className="flex items-center gap-2.5 px-3 py-2.5">
+                <div className="flex items-start gap-2.5 px-3 py-2.5">
                     <HeaderGlyph iconId={data.icon} colorToken={colorToken} />
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
@@ -124,6 +125,9 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                             {id}
                         </div>
                     </div>
+                    <span title={statusLabel(data.status)}>
+                        <StatusIcon status={data.status} />
+                    </span>
                 </div>
                 {stacked ? (
                     <div className="flex flex-col gap-1.5 border-t border-border px-3 py-2 text-xs text-muted-foreground">

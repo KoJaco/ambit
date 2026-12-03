@@ -42,6 +42,8 @@ type findingsBody struct {
 	// TextStale maps each node whose spec or contract disagrees with a recorded finding or
 	// decision to the ledger records saying so.
 	TextStale map[core.NodeID][]string `json:"text_stale"`
+	// AgentClosed lists findings an agent was handed and has closed, with what it did.
+	AgentClosed []core.AgentClosedFinding `json:"agent_closed"`
 }
 
 // getFindings serves GET /findings: every open finding and unanswered decision, for the inbox.
@@ -62,7 +64,12 @@ func getFindings(idx *core.Index) http.HandlerFunc {
 			writeAPIError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, findingsBody{Findings: f, Decisions: d, DoneBlockers: blockers, TextStale: stale})
+		closed, err := idx.AgentClosedFindings()
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, findingsBody{Findings: f, Decisions: d, DoneBlockers: blockers, TextStale: stale, AgentClosed: closed})
 	}
 }
 

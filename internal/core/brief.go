@@ -544,6 +544,9 @@ func (idx *Index) writeLedgerSection(b *strings.Builder, id NodeID) {
 			loc = " at " + f.Location
 		}
 		fmt.Fprintf(b, "  - finding %s [%s]%s: %s\n", f.ID, f.Severity, loc, firstLine(f.Text))
+		if f.Assignee == AssigneeAgent {
+			fmt.Fprintf(b, "    ASSIGNED TO YOU by the owner: fix it, then call resolve_finding with finding_id %s, status resolved and a reason saying what you did.\n", f.ID)
+		}
 	}
 	for _, d := range sum.OpenDecisions {
 		fmt.Fprintf(b, "  - decision %s (unanswered, do not guess): %s\n", d.ID, firstLine(d.Question))

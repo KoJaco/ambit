@@ -57,6 +57,11 @@ const (
 	FindingWaived   = "waived"
 )
 
+// AssigneeAgent on a finding_status hands the finding to an agent. It is a mark beside the
+// status, not a status: the finding stays open (so older readers and the done gate still see
+// it). On a resolved or waived record it says the agent closed a finding it had been handed.
+const AssigneeAgent = "agent"
+
 // LedgerProject is the directory name for records that belong to no node.
 const LedgerProject = "_project"
 
@@ -87,6 +92,8 @@ type LedgerRecord struct {
 	Ref string `json:"ref,omitempty"`
 	// finding_status: open, resolved or waived.
 	Status string `json:"status,omitempty"`
+	// finding_status: "agent" or empty. On a finding view, the latest status record's value.
+	Assignee string `json:"assignee,omitempty"`
 	// verify_run
 	Command    string `json:"command,omitempty"`
 	Result     string `json:"result,omitempty"`
@@ -276,6 +283,9 @@ func validateLedger(r LedgerRecord) error {
 		if r.Status != FindingOpen && r.Status != FindingResolved && r.Status != FindingWaived {
 			return bad("finding_status status must be open, resolved or waived")
 		}
+		if r.Assignee != "" && r.Assignee != AssigneeAgent {
+			return bad("finding_status assignee must be agent or empty")
+		}
 		if r.Status == FindingWaived {
 			if err := need("reason", r.Reason); err != nil {
 				return err
@@ -446,11 +456,13 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 		return sum, err
 	}
 	status := map[string]string{}   // finding id -> latest status
+	assignee := map[string]string{} // finding id -> latest assignee
 	answered := map[string]string{} // decision id -> answer
 	for _, r := range all {
 		switch r.Kind {
 		case LedgerFindingStatus:
 			status[r.Ref] = r.Status
+			assignee[r.Ref] = r.Assignee
 		case LedgerDecisionAnswer:
 			answered[r.Ref] = r.Answer
 		}
@@ -469,6 +481,7 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 				cur = FindingOpen
 			}
 			if cur == FindingOpen {
+				r.Assignee = assignee[r.ID]
 				sum.OpenFindings = append(sum.OpenFindings, LedgerFindingView{LedgerRecord: r, Current: cur})
 			}
 		case LedgerDecision:
@@ -701,11 +714,13 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 		return nil, nil, err
 	}
 	status := map[string]string{}
+	assignee := map[string]string{}
 	answered := map[string]string{}
 	for _, r := range all {
 		switch r.Kind {
 		case LedgerFindingStatus:
 			status[r.Ref] = r.Status
+			assignee[r.Ref] = r.Assignee
 		case LedgerDecisionAnswer:
 			answered[r.Ref] = r.Answer
 		}
@@ -715,6 +730,7 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 		switch r.Kind {
 		case LedgerFinding:
 			if cur := status[r.ID]; (cur == "" || cur == FindingOpen) && idx.Nodes[r.NodeID] != nil {
+				r.Assignee = assignee[r.ID]
 				f = append(f, LedgerFindingView{LedgerRecord: r, Current: FindingOpen})
 			}
 		case LedgerDecision:
@@ -724,6 +740,44 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 		}
 	}
 	return f, d, nil
+}
+
+// AgentClosedFinding is a finding an agent was handed and has since closed.
+type AgentClosedFinding struct {
+	Finding LedgerRecord `json:"finding"`
+	// Closing is the finding_status record: its reason says what was done.
+	Closing LedgerRecord `json:"closing"`
+}
+
+// AgentClosedFindings lists findings whose latest status is a close by the agent they were
+// handed to, oldest close first, so the owner can see what was done.
+func (idx *Index) AgentClosedFindings() ([]AgentClosedFinding, error) {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	all, err := idx.readLedgerLocked("")
+	if err != nil {
+		return nil, err
+	}
+	findings := map[string]LedgerRecord{}
+	latest := map[string]LedgerRecord{}
+	for _, r := range all {
+		switch r.Kind {
+		case LedgerFinding:
+			findings[r.ID] = r
+		case LedgerFindingStatus:
+			latest[r.Ref] = r
+		}
+	}
+	out := []AgentClosedFinding{}
+	for _, r := range all {
+		if r.Kind != LedgerFindingStatus || latest[r.Ref].ID != r.ID || r.Assignee != AssigneeAgent || r.Status == FindingOpen {
+			continue
+		}
+		if f, ok := findings[r.Ref]; ok && idx.Nodes[f.NodeID] != nil {
+			out = append(out, AgentClosedFinding{Finding: f, Closing: r})
+		}
+	}
+	return out, nil
 }
 
 // DoneBlockers lists, for every node awaiting review, why it cannot be marked done yet (the

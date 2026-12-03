@@ -157,10 +157,6 @@ function CountBadge({ count }: { count: number }) {
     );
 }
 
-function Divider() {
-    return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-foreground/25" />;
-}
-
 const pillClass =
     "pointer-events-auto flex h-12 items-center rounded-full border border-foreground/25 bg-background/90 backdrop-blur px-2";
 const barButtonClass =
@@ -330,7 +326,7 @@ export function ControlBar({
         content = (
             <div ref={toolbarRef} role="toolbar" aria-label="Canvas tools" className="flex items-center">
                 {Object.entries(CONTROL_BUTTON_GROUPS).map(([groupKey, groupButtons]) => (
-                    <div key={groupKey} className="flex items-center gap-0.5">
+                    <div key={groupKey} className="mr-2 flex items-center gap-0.5">
                         {groupButtons.map(({ tool, label, displayTitle, shortcut }) => {
                             const isTool = tool === "grab" || tool === "pointer";
                             const detail = tool === "undo" ? undoLabel : tool === "redo" ? redoLabel : null;
@@ -349,9 +345,15 @@ export function ControlBar({
                                 </BarButton>
                             );
                         })}
-                        <Divider />
                     </div>
                 ))}
+                <div className="ml-2 mr-4">
+                    <StageControl
+                        version={configVersion + externalVersion}
+                        onChanged={() => setConfigVersion((n) => n + 1)}
+                        onOpenCheck={() => openPanel("check", checkButtonRef.current)}
+                    />
+                </div>
                 <div className="flex items-center gap-0.5">
                     {reviewCount > 0 && onOpenReview ? (
                         <span className="relative inline-flex">
@@ -365,11 +367,6 @@ export function ControlBar({
                             <CountBadge count={reviewCount} />
                         </span>
                     ) : null}
-                    <StageControl
-                        version={configVersion + externalVersion}
-                        onChanged={() => setConfigVersion((n) => n + 1)}
-                        onOpenCheck={() => openPanel("check", checkButtonRef.current)}
-                    />
                     <BarButton
                         label="Method"
                         tooltip="Method"
@@ -464,7 +461,6 @@ export function ControlBar({
                     version={configVersion + externalVersion}
                     onClose={() => setPanel(null)}
                     onChanged={() => setConfigVersion((n) => n + 1)}
-                    onOpenCheck={() => openPanel("check", methodButtonRef.current)}
                     returnFocusRef={lastPanelOpener}
                 />
             ) : null}

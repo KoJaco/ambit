@@ -79,3 +79,5 @@ export function parseMarkers(raw: string | null): string[] {
 export function totals(entries: AuditEntry[]): { proposals: number; ops: number } {
     return { proposals: entries.length, ops: entries.reduce((n, e) => n + (e.ops?.length ?? 0), 0) };
 }
+
+export const AGENT_CLOSED_SEEN_KEY = "ambit.inbox.agent-closed-seen";

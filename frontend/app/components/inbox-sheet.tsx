@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
-import { getBuildOrder, getFindings, postLedger, putGate, updateNode, type BuildOrder, type LedgerDecision, type LedgerFinding } from "../api";
-import { blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone, type InboxRow } from "../inbox";
+import { getBuildOrder, getFindings, postLedger, putGate, updateNode, type AgentClosedFinding, type BuildOrder, type LedgerDecision, type LedgerFinding } from "../api";
+import { CircleHelpIcon, EyeIcon, FileWarningIcon, KeyRoundIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import { agentFindings, agentPrompt, blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone, type InboxRow } from "../inbox";
 import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
 import { RefreshButton } from "./refresh-button";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { Sheet, sheetCardClass } from "./sheet";
 import { sheetButtonClass } from "./method-sheet";
 
 const inputClass = "min-w-0 flex-1 rounded-[10px] border border-border bg-background px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring";
+
+const KIND_ICON: Record<InboxRow["kind"], LucideIcon> = {
+    finding: TriangleAlertIcon,
+    decision: CircleHelpIcon,
+    review: EyeIcon,
+    sync: FileWarningIcon,
+    gate: KeyRoundIcon,
+};
 
 // The human inbox: everything waiting on a person, most blocking first, with the action in place.
 // Functional first cut; styling is finalised separately.
@@ -22,6 +30,8 @@ export function InboxSheet({
     version?: number;
 }) {
     const titleId = useId();
+    const [agentClosed, setAgentClosed] = useState<AgentClosedFinding[]>([]);
+    const [copied, setCopied] = useState("");
     const closeRef = useRef<HTMLButtonElement>(null);
     const [plan, setPlan] = useState<BuildOrder | null>(null);
     const [findings, setFindings] = useState<LedgerFinding[]>([]);
@@ -48,6 +58,7 @@ export function InboxSheet({
                 setPlan(p);
                 setFindings(f.findings);
                 setDecisions(f.decisions);
+                setAgentClosed(f.agent_closed ?? []);
                 setDoneBlockers(f.done_blockers ?? {});
                 setTextStale(f.text_stale ?? {});
                 setError("");
@@ -68,6 +79,16 @@ export function InboxSheet({
 
     const rows = buildInbox({ plan, findings, decisions, doneBlockers, textStale });
     const ready = readyToMarkDone(rows);
+    const withAgent = agentFindings(findings);
+
+    async function copyPrompt(f: LedgerFinding) {
+        try {
+            await navigator.clipboard.writeText(agentPrompt(f));
+            setCopied(f.id);
+        } catch {
+            setRowError((e) => ({ ...e, [f.id]: `Could not copy. The prompt is: ${agentPrompt(f)}` }));
+        }
+    }
 
     // Runs one action for a row. Returns whether it worked. The row disappears on success, so
     // focus moves to the status line (inside the dialog) instead of falling to the page.
@@ -120,8 +141,10 @@ export function InboxSheet({
         const busy = pending.has(row.key);
         const headingId = `${titleId}-${row.key}`;
         const refusal = err ? parseRefusal(err) : null;
+        const KindIcon = KIND_ICON[row.kind];
         return (
-            <li key={row.key} aria-labelledby={headingId} className="rounded-[14px] border border-border bg-card p-3 text-sm shadow">
+            <li key={row.key} aria-labelledby={headingId} className={`${sheetCardClass} relative p-3 pr-10 text-sm`}>
+                <KindIcon aria-hidden className="absolute top-3 right-3 size-4 text-muted-foreground" />
                 {blocking ? <p className="mb-1 text-xs font-semibold">{blocking.charAt(0).toUpperCase() + blocking.slice(1)}</p> : null}
                 <p id={headingId} className="break-words font-medium">
                     {row.kind === "finding" ? `Finding [${row.finding.severity}] on ${label}` : null}
@@ -135,8 +158,11 @@ export function InboxSheet({
                         <p className="mt-1 break-words text-muted-foreground">{row.finding.text}</p>
                         {row.finding.location ? <p className="text-xs text-muted-foreground">{row.finding.location}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <button type="button" aria-label={`Resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "resolved", by: "ui" }))}>
-                                Resolve
+                            <button type="button" aria-label={`Mark finding resolved on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "resolved", by: "ui" }))}>
+                                Mark resolved
+                            </button>
+                            <button type="button" aria-label={`Ask agent to resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "open", assignee: "agent", by: "ui" }))}>
+                                Ask agent to resolve
                             </button>
                             <input aria-label={`Reason to waive finding on ${label}`} className={inputClass} placeholder="Reason to waive" value={draft} onChange={(e) => setDraft(e.target.value)} />
                             <button type="button" aria-label={`Waive finding on ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "waived", reason: draft.trim(), by: "ui" }))}>
@@ -228,17 +254,15 @@ export function InboxSheet({
     }
 
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Inbox{loading || error ? null : <span className="font-normal text-muted-foreground"> ({rows.length} waiting)</span>}
-                </h2>
-                <div className="flex items-center gap-1">
-                    <RefreshButton label="Refresh inbox" onClick={() => setReload((n) => n + 1)} />
-                    <CloseButton label="Close inbox" onClick={onClose} buttonRef={closeRef} />
-                </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto bg-background px-5 py-4">
+        <Sheet
+            title="Inbox"
+            meta={loading || error ? null : `${rows.length} waiting`}
+            actions={<RefreshButton label="Refresh inbox" onClick={() => setReload((n) => n + 1)} />}
+            closeLabel="Close inbox"
+            closeRef={closeRef}
+            onClose={onClose}
+            returnFocusRef={returnFocusRef}
+        >
                 <p className="text-sm text-muted-foreground">What is waiting on you, most blocking first. Done is refused while a blocker finding or open decision stands, a required review is missing, or verify evidence is missing; you can override with a recorded reason.</p>
                 <p ref={statusRef} tabIndex={-1} role="status" aria-live="polite" className={loading || rows.length === 0 ? "mt-3 text-sm font-medium outline-none" : "sr-only"}>
                     {loading ? "Loading inbox" : error ? "" : rows.length === 0 ? "Nothing is waiting on you." : `${rows.length} item${rows.length === 1 ? "" : "s"} waiting`}
@@ -259,8 +283,44 @@ export function InboxSheet({
                     </button>
                 ) : null}
                 <ul className="mt-3 flex flex-col gap-3">{rows.map(renderRow)}</ul>
-                <AcceptedNotice version={version + reload} />
-            </div>
-        </Overlay>
+                {withAgent.length > 0 ? (
+                    <section aria-labelledby={`${titleId}-agent`} className="mt-6 border-t border-border pt-4 text-sm">
+                        <h3 id={`${titleId}-agent`} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                            With an agent ({withAgent.length})
+                        </h3>
+                        <p className="mt-1 text-xs text-muted-foreground">ambit cannot message an agent. It sees the request when it next reads the node; copy the prompt to ask it now.</p>
+                        <ul className="mt-2 flex flex-col gap-3">
+                            {withAgent.map((f) => {
+                                const label = f.node_id ?? "";
+                                return (
+                                    <li key={f.id} className={`${sheetCardClass} p-3`}>
+                                        <p className="font-medium">
+                                            Waiting for an agent: finding [{f.severity}] on {label}
+                                        </p>
+                                        <p className="mt-1 break-words text-muted-foreground">{f.text}</p>
+                                        <div className="mt-2 flex flex-wrap gap-2">
+                                            <button type="button" className={sheetButtonClass} aria-label={`Copy prompt for finding on ${label}`} onClick={() => void copyPrompt(f)}>
+                                                {copied === f.id ? "Prompt copied" : "Copy prompt"}
+                                            </button>
+                                            <button type="button" className={sheetButtonClass} disabled={pending.has(f.id)} aria-label={`Take back finding on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "open", by: "ui" }))}>
+                                                Take back
+                                            </button>
+                                            <button type="button" className={sheetButtonClass} disabled={pending.has(f.id)} aria-label={`Mark finding resolved on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "resolved", by: "ui" }))}>
+                                                Mark resolved
+                                            </button>
+                                        </div>
+                                        {rowError[f.id] ? (
+                                            <Notice tone="error" title="That did not work" role="alert">
+                                                {rowError[f.id]}
+                                            </Notice>
+                                        ) : null}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </section>
+                ) : null}
+                <AcceptedNotice version={version + reload} agentClosed={agentClosed} />
+        </Sheet>
     );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuildItem, LedgerDecision, LedgerFinding } from "./api";
-import { blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "./inbox";
+import { blockingText, agentFindings, agentPrompt, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "./inbox";
 
 function item(over: Partial<BuildItem> & { id: string }): BuildItem {
     return { name: over.id.toUpperCase(), status: "in_progress", done: false, wave: 1, class: "agent-parallel", depends_on: [], blocked_by: [], blocks_count: 0, ...over };
@@ -86,5 +86,19 @@ describe("helpers", () => {
     it("isGateRefusal tells a refused done from other errors", () => {
         expect(isGateRefusal('ledger gate: node "a" cannot be done: open blocker finding x')).toBe(true);
         expect(isGateRefusal("request failed (500)")).toBe(false);
+    });
+});
+
+describe("agent hand-off", () => {
+    const mine = finding("f-mine", "a", "blocker");
+    const theirs = { ...finding("f-agent", "a", "minor"), assignee: "agent" };
+
+    it("does not count a handed-off finding as waiting on you", () => {
+        expect(buildInbox({ plan: null, findings: [mine, theirs], decisions: [] }).map((r) => r.key)).toEqual(["f-mine"]);
+        expect(agentFindings([mine, theirs]).map((f) => f.id)).toEqual(["f-agent"]);
+    });
+    it("writes a prompt naming the finding, node and tool", () => {
+        const text = agentPrompt(theirs);
+        for (const part of ["f-agent", "node a", "get_node_round", "resolve_finding", "reason"]) expect(text).toContain(part);
     });
 });

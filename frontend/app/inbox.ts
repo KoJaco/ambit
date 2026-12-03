@@ -33,6 +33,8 @@ export function buildInbox({ plan, findings, decisions, doneBlockers = {}, textS
 
     const rows: InboxRow[] = [];
     for (const f of findings) {
+        // Handed to an agent: not waiting on the person, listed apart.
+        if (f.assignee === "agent") continue;
         const id = f.node_id ?? "";
         rows.push({ kind: "finding", key: f.id, nodeId: id, nodeName: nameOf(id), blocks: blocksOf(id), finding: f });
     }
@@ -63,6 +65,15 @@ export function buildInbox({ plan, findings, decisions, doneBlockers = {}, textS
             (a.kind === "finding" && b.kind === "finding" ? (SEVERITY_RANK[a.finding.severity ?? "minor"] ?? 3) - (SEVERITY_RANK[b.finding.severity ?? "minor"] ?? 3) : 0) ||
             a.key.localeCompare(b.key),
     );
+}
+
+export function agentFindings(findings: LedgerFinding[]): LedgerFinding[] {
+    return findings.filter((f) => f.assignee === "agent");
+}
+
+// A ready-made instruction to paste into an agent session. ambit cannot message an agent.
+export function agentPrompt(f: Pick<LedgerFinding, "id" | "node_id">): string {
+    return `Resolve ambit finding ${f.id} on node ${f.node_id}: call get_node_round for ${f.node_id}, fix the finding, then call resolve_finding with finding_id ${f.id}, status resolved and a reason saying what you did.`;
 }
 
 // "blocking 3 nodes", or "" when nothing waits on it.
