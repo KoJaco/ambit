@@ -11,11 +11,11 @@ describe("node card summary", () => {
             { type: "", count: 1 },
         ];
         expect(typeMixText(mix)).toBe("8 service, 2 module, 1 data store, 1 queue, 1 untyped");
-        expect(fullSummaryText(13, mix)).toBe("13 · 8 service, 2 module, 1 data store, 1 queue, 1 untyped");
+        expect(fullSummaryText(mix)).toBe("8 service, 2 module, 1 data store, 1 queue, 1 untyped");
     });
 
-    it("falls back to the bare count", () => {
-        expect(fullSummaryText(3)).toBe("3");
-        expect(fullSummaryText(3, [])).toBe("3");
+    it("is empty when there is no mix", () => {
+        expect(fullSummaryText()).toBe("");
+        expect(fullSummaryText([])).toBe("");
     });
 });

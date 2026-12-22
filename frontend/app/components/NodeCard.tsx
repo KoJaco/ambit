@@ -40,7 +40,10 @@ export type ArchNodeData = {
     minWidth?: number;
     minHeight?: number;
     // Called once when the architect finishes resizing an open group.
-    onResizeGroup?: (id: string, size: { width: number; height: number }) => void;
+    onResizeGroup?: (
+        id: string,
+        size: { width: number; height: number },
+    ) => void;
     // Stable callback from the canvas; toggles group/summary for one node.
     onToggleMode?: (id: string) => void;
     // Opens the ungroup form for a group (summary card or container header).
@@ -104,25 +107,39 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
             >
                 <Handle type="target" position={Position.Left} />
                 <div className="flex items-start gap-2.5 px-3 py-2.5">
-                    <HeaderGlyph iconId={data.icon} colorToken={colorToken} />
+                    <div className="mt-0.5">
+                        <HeaderGlyph
+                            iconId={data.icon}
+                            colorToken={colorToken}
+                        />
+                    </div>
+
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
-                            <span className="truncate text-sm font-medium text-foreground" title={data.name}>
+                            <span
+                                className="truncate text-sm font-medium text-foreground"
+                                title={data.name}
+                            >
                                 {data.name}
                             </span>
-                            {data.assigned ? <AgentChip /> : null}
-                            {data.protected ? (
-                                <Lock
-                                    className="size-3 shrink-0 text-muted-foreground"
-                                    aria-label="Protected"
-                                />
-                            ) : null}
+                            <div>
+                                {data.assigned ? <AgentChip /> : null}
+                                {data.protected ? (
+                                    <Lock
+                                        className="size-3 shrink-0 text-muted-foreground"
+                                        aria-label="Protected"
+                                    />
+                                ) : null}
+                            </div>
                         </div>
-                        <div className="truncate text-xs text-muted-foreground">
-                            {data.type} · {statusLabel(data.status)}
-                        </div>
-                        <div className="truncate font-mono text-[10px] text-muted-foreground" title="Node id">
+                        <div
+                            className="truncate font-mono text-[10px] text-muted-foreground"
+                            title="Node id"
+                        >
                             {id}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground mt-1.5">
+                            {data.type} · {statusLabel(data.status)}
                         </div>
                     </div>
                     <span title={statusLabel(data.status)}>
@@ -131,15 +148,25 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                 </div>
                 {stacked ? (
                     <div className="flex flex-col gap-1.5 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                        <p className="break-words tabular-nums" title="Direct children">
-                            {fullSummaryText(childCount, data.typeMix)}
-                            {data.internalRelCount ? (
-                                <span className="ml-1.5" title="Relationships hidden inside this node">
-                                    · {data.internalRelCount} internal
-                                </span>
-                            ) : null}
+                        <p
+                            className="break-words tabular-nums"
+                            title="Direct children"
+                        >
+                            <span>
+                                {`${childCount} Children`}
+                                {data.internalRelCount ? (
+                                    <span
+                                        className="ml-1.5"
+                                        title="Relationships hidden inside this node"
+                                    >
+                                        · {data.internalRelCount} internal
+                                    </span>
+                                ) : null}
+                            </span>
+                            <br />
+                            {fullSummaryText(data.typeMix)}
                         </p>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-end gap-1">
                             {data.onToggleMode ? (
                                 <Tooltip label="Expand">
                                     <button
@@ -151,9 +178,14 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                                             event.stopPropagation();
                                             data.onToggleMode?.(id);
                                         }}
-                                        onDoubleClick={(event) => event.stopPropagation()}
+                                        onDoubleClick={(event) =>
+                                            event.stopPropagation()
+                                        }
                                     >
-                                        <ChevronDown className="size-4" aria-hidden />
+                                        <ChevronDown
+                                            className="size-4"
+                                            aria-hidden
+                                        />
                                     </button>
                                 </Tooltip>
                             ) : null}
@@ -167,9 +199,14 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                                             event.stopPropagation();
                                             data.onUngroup?.(id);
                                         }}
-                                        onDoubleClick={(event) => event.stopPropagation()}
+                                        onDoubleClick={(event) =>
+                                            event.stopPropagation()
+                                        }
                                     >
-                                        <Ungroup className="size-4" aria-hidden />
+                                        <Ungroup
+                                            className="size-4"
+                                            aria-hidden
+                                        />
                                     </button>
                                 </Tooltip>
                             ) : null}
@@ -178,9 +215,12 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                                 aria-label={`Open ${data.name}`}
                                 className="nodrag nopan ml-auto flex h-6 items-center rounded-md px-1.5 font-medium hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
                                 onClick={(event) => event.stopPropagation()}
-                                onDoubleClick={(event) => event.stopPropagation()}
+                                onDoubleClick={(event) =>
+                                    event.stopPropagation()
+                                }
                             >
-                                Open <ChevronRight className="size-3" aria-hidden />
+                                Open{" "}
+                                <ChevronRight className="size-3" aria-hidden />
                             </Link>
                         </div>
                     </div>

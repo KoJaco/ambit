@@ -12,7 +12,15 @@ export function Kbd({ children }: { children: string }) {
     );
 }
 
-export function CloseButton({ label, onClick, buttonRef }: { label: string; onClick: () => void; buttonRef?: RefObject<HTMLButtonElement | null> }) {
+export function CloseButton({
+    label,
+    onClick,
+    buttonRef,
+}: {
+    label: string;
+    onClick: () => void;
+    buttonRef?: RefObject<HTMLButtonElement | null>;
+}) {
     return (
         <Tooltip label={`${label} (Esc)`}>
             <button
@@ -40,26 +48,57 @@ export function ShortcutsDialog({
     const titleId = useId();
     const closeRef = useRef<HTMLButtonElement>(null);
     return (
-        <Overlay variant="dialog" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
+        <Overlay
+            variant="dialog"
+            labelledBy={titleId}
+            onClose={onClose}
+            returnFocusRef={returnFocusRef}
+            initialFocusRef={closeRef}
+        >
             <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
                 <h2 id={titleId} className="text-base font-semibold">
                     Keyboard shortcuts
                 </h2>
-                <CloseButton label="Close shortcuts" onClick={onClose} buttonRef={closeRef} />
+                <CloseButton
+                    label="Close shortcuts"
+                    onClick={onClose}
+                    buttonRef={closeRef}
+                />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
                 {shortcutsByGroup().map(({ group, items }) => (
-                    <section key={group} aria-label={group} className="mb-7 last:mb-0">
-                        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{group}</h3>
-                        <ul className="flex flex-col gap-1">
+                    <section
+                        key={group}
+                        aria-label={group}
+                        className="mb-7 last:mb-0"
+                    >
+                        <h3 className="mb-0.5 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                            {group}
+                        </h3>
+                        <ul className="flex flex-col gap-0.5 text-foreground/75">
                             {items.map((item) => (
-                                <li key={item.id} className="flex items-center justify-between gap-3 py-1 text-sm">
+                                <li
+                                    key={item.id}
+                                    className="flex items-center justify-between gap-3 py-1 text-sm"
+                                >
                                     <span>{item.label}</span>
                                     <span className="flex items-center gap-1.5">
                                         {item.keys.map((chord, index) => (
-                                            <span key={chord} className="flex items-center gap-1.5">
-                                                {index > 0 ? <span className="text-[11px] text-muted-foreground">or</span> : null}
-                                                <Kbd>{formatChord(chord, platform)}</Kbd>
+                                            <span
+                                                key={chord}
+                                                className="flex items-center gap-1.5"
+                                            >
+                                                {index > 0 ? (
+                                                    <span className="text-[11px] text-muted-foreground">
+                                                        or
+                                                    </span>
+                                                ) : null}
+                                                <Kbd>
+                                                    {formatChord(
+                                                        chord,
+                                                        platform,
+                                                    )}
+                                                </Kbd>
                                             </span>
                                         ))}
                                     </span>
@@ -69,8 +108,10 @@ export function ShortcutsDialog({
                     </section>
                 ))}
                 <section aria-label="Mouse and trackpad" className="mt-7">
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Mouse and trackpad</h3>
-                    <ul className="flex flex-col gap-1 text-sm">
+                    <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-foreground">
+                        Mouse and trackpad
+                    </h3>
+                    <ul className="flex flex-col gap-1 text-sm text-foreground/75">
                         <li className="flex items-center justify-between gap-3 py-1">
                             <span>Pan temporarily</span>
                             <span>
@@ -80,7 +121,9 @@ export function ShortcutsDialog({
                         <li className="flex items-center justify-between gap-3 py-1">
                             <span>Select several nodes</span>
                             <span>
-                                <Kbd>Shift</Kbd> or <Kbd>{formatChord("Mod", platform)}</Kbd> and click
+                                <Kbd>Shift</Kbd> or{" "}
+                                <Kbd>{formatChord("Mod", platform)}</Kbd> and
+                                click
                             </span>
                         </li>
                         <li className="flex items-center justify-between gap-3 py-1">

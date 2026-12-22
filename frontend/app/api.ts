@@ -22,7 +22,10 @@ export function layoutCacheKey(opts: {
     if (opts.relationshipId) return `_rel_${opts.relationshipId}`;
     const base = opts.nodeId ? opts.nodeId : rootLayoutKey;
     // "@" cannot appear in a node id, so the part token never collides with an expanded id.
-    const hash = expandedKey([...(opts.expanded ?? []), ...(opts.partId && !opts.nodeId ? [`@part:${opts.partId}`] : [])]);
+    const hash = expandedKey([
+        ...(opts.expanded ?? []),
+        ...(opts.partId && !opts.nodeId ? [`@part:${opts.partId}`] : []),
+    ]);
     return hash ? `${base}~${hash}` : base;
 }
 
@@ -31,7 +34,9 @@ const viewModesStoragePrefix = "ambit:view-modes:";
 
 export function loadViewModes(baseKey: string): ViewModes {
     try {
-        const raw = window.localStorage.getItem(viewModesStoragePrefix + baseKey);
+        const raw = window.localStorage.getItem(
+            viewModesStoragePrefix + baseKey,
+        );
         return raw ? sanitizeViewModes(JSON.parse(raw)) : {};
     } catch {
         return {};
@@ -40,7 +45,10 @@ export function loadViewModes(baseKey: string): ViewModes {
 
 export function saveViewModes(baseKey: string, modes: ViewModes): void {
     try {
-        window.localStorage.setItem(viewModesStoragePrefix + baseKey, JSON.stringify(modes));
+        window.localStorage.setItem(
+            viewModesStoragePrefix + baseKey,
+            JSON.stringify(modes),
+        );
     } catch {
         // Private mode or quota: view modes are a convenience, the level still renders.
     }
@@ -52,7 +60,9 @@ const groupSizesStoragePrefix = "ambit:group-sizes:";
 
 export function loadGroupSizes(cacheKey: string): GroupSizes {
     try {
-        const raw = window.localStorage.getItem(groupSizesStoragePrefix + cacheKey);
+        const raw = window.localStorage.getItem(
+            groupSizesStoragePrefix + cacheKey,
+        );
         return raw ? sanitizeGroupSizes(JSON.parse(raw)) : {};
     } catch {
         return {};
@@ -62,7 +72,9 @@ export function loadGroupSizes(cacheKey: string): GroupSizes {
 // Group sizes are stored per base key. Keys with a `~<hash>` suffix are leftovers from when
 // auto-grown sizes were saved per expanded set; they are never read and are dropped.
 export function orphanedGroupSizeKeys(storageKeys: string[]): string[] {
-    return storageKeys.filter((key) => key.startsWith(groupSizesStoragePrefix) && key.includes("~"));
+    return storageKeys.filter(
+        (key) => key.startsWith(groupSizesStoragePrefix) && key.includes("~"),
+    );
 }
 
 export function pruneOrphanedGroupSizes(): void {
@@ -72,7 +84,8 @@ export function pruneOrphanedGroupSizes(): void {
             const key = window.localStorage.key(i);
             if (key) keys.push(key);
         }
-        for (const key of orphanedGroupSizeKeys(keys)) window.localStorage.removeItem(key);
+        for (const key of orphanedGroupSizeKeys(keys))
+            window.localStorage.removeItem(key);
     } catch {
         // Storage unavailable: nothing to clean.
     }
@@ -80,7 +93,10 @@ export function pruneOrphanedGroupSizes(): void {
 
 export function saveGroupSizes(cacheKey: string, sizes: GroupSizes): void {
     try {
-        window.localStorage.setItem(groupSizesStoragePrefix + cacheKey, JSON.stringify(sizes));
+        window.localStorage.setItem(
+            groupSizesStoragePrefix + cacheKey,
+            JSON.stringify(sizes),
+        );
     } catch {
         // Without it the group simply returns to its automatic size.
     }
@@ -122,7 +138,11 @@ export type EdgeContract = {
     text?: string;
 };
 
-export type Constraint = { id: string; text: string; severity: "must" | "should" };
+export type Constraint = {
+    id: string;
+    text: string;
+    severity: "must" | "should";
+};
 
 export type Summary = {
     id: string;
@@ -225,10 +245,19 @@ export type NodeDetail = NodePlanFields & {
     verify?: string[];
 };
 
-export type HumanGateKind = "decision" | "credential" | "phone" | "deploy_approval" | "install";
+export type HumanGateKind =
+    | "decision"
+    | "credential"
+    | "phone"
+    | "deploy_approval"
+    | "install";
 export type HumanGate = { kind: HumanGateKind; note?: string };
 export type MilestoneStatus = "pending" | "in_progress" | "done";
-export type Milestone = { id: string; label?: string; status?: MilestoneStatus };
+export type Milestone = {
+    id: string;
+    label?: string;
+    status?: MilestoneStatus;
+};
 
 // Optional build-planning fields on a node (stage C). All omitted when empty.
 export type NodePlanFields = {
@@ -279,16 +308,25 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
     if (init?.method && init.method !== "GET") markOwnWrite();
     const res = await fetch(path, init);
     if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        const body = (await res.json().catch(() => null)) as {
+            error?: string;
+        } | null;
         throw new Error(body?.error ?? `request failed (${res.status})`);
     }
     if (res.status === 204) return undefined as T;
     return res.json() as Promise<T>;
 }
 
-export function getLevel(nodeId?: string, signal?: AbortSignal, expand: string[] = []): Promise<Level> {
+export function getLevel(
+    nodeId?: string,
+    signal?: AbortSignal,
+    expand: string[] = [],
+): Promise<Level> {
     const base = nodeId ? `/levels/${encodeURIComponent(nodeId)}` : "/levels";
-    const query = expand.length > 0 ? `?expand=${expand.map(encodeURIComponent).join(",")}` : "";
+    const query =
+        expand.length > 0
+            ? `?expand=${expand.map(encodeURIComponent).join(",")}`
+            : "";
     return send<Level>(base + query, { signal });
 }
 
@@ -306,8 +344,14 @@ export function getIntegrity(): Promise<{ warnings: Warning[] }> {
     return send(`/integrity`);
 }
 
-export function getRelationshipLevel(relationshipId: string, signal?: AbortSignal): Promise<RelationshipLevel> {
-    return send<RelationshipLevel>(`/levels/relationships/${encodeURIComponent(relationshipId)}`, { signal });
+export function getRelationshipLevel(
+    relationshipId: string,
+    signal?: AbortSignal,
+): Promise<RelationshipLevel> {
+    return send<RelationshipLevel>(
+        `/levels/relationships/${encodeURIComponent(relationshipId)}`,
+        { signal },
+    );
 }
 
 export function createNode(input: {
@@ -348,7 +392,9 @@ export function deleteNode(id: string): Promise<void> {
 }
 
 // contract: omitted keeps the edge's contract, {} clears it.
-export function setRelationship(input: Partial<Relationship> & { from: string; to: string }): Promise<Relationship> {
+export function setRelationship(
+    input: Partial<Relationship> & { from: string; to: string },
+): Promise<Relationship> {
     return send<Relationship>("/relationships", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -357,11 +403,17 @@ export function setRelationship(input: Partial<Relationship> & { from: string; t
 }
 
 export function deleteRelationship(id: string): Promise<void> {
-    return send<void>(`/relationships/${encodeURIComponent(id)}`, { method: "DELETE" });
+    return send<void>(`/relationships/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+    });
 }
 
 // node_id is null when nothing is assigned. dangling means the node no longer exists.
-export type Assignment = { node_id: string | null; assigned_at?: string; dangling?: boolean };
+export type Assignment = {
+    node_id: string | null;
+    assigned_at?: string;
+    dangling?: boolean;
+};
 
 export function getAssignment(signal?: AbortSignal): Promise<Assignment> {
     return send<Assignment>("/assignment", { signal });
@@ -379,12 +431,16 @@ export function clearAssignment(): Promise<void> {
     return send<void>("/assignment", { method: "DELETE" });
 }
 
-export function getConstraints(signal?: AbortSignal): Promise<{ constraints: Constraint[] }> {
+export function getConstraints(
+    signal?: AbortSignal,
+): Promise<{ constraints: Constraint[] }> {
     return send("/constraints", { signal });
 }
 
 // Replaces the whole list. There is no SSE for config, so callers refetch after their own PUT.
-export function putConstraints(constraints: Constraint[]): Promise<{ constraints: Constraint[] }> {
+export function putConstraints(
+    constraints: Constraint[],
+): Promise<{ constraints: Constraint[] }> {
     return send("/constraints", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -394,7 +450,12 @@ export function putConstraints(constraints: Constraint[]): Promise<{ constraints
 
 export type BuildClass = "agent-parallel" | "needs-human" | "blocked";
 
-export type GateState = { index: number; kind: HumanGateKind; note?: string; cleared: boolean };
+export type GateState = {
+    index: number;
+    kind: HumanGateKind;
+    note?: string;
+    cleared: boolean;
+};
 
 export type BuildItem = {
     id: string;
@@ -414,7 +475,12 @@ export type BuildItem = {
     blocks_count?: number;
 };
 
-export type ExternalItem = { id: string; name: string; status: string; human_gates?: GateState[] };
+export type ExternalItem = {
+    id: string;
+    name: string;
+    status: string;
+    human_gates?: GateState[];
+};
 
 export type BuildOrder = {
     scope?: string;
@@ -445,12 +511,24 @@ export type CompactBuildOrder = {
     parallel_set: string[];
 };
 
-export function getBuildOrder(scope?: string, signal?: AbortSignal): Promise<BuildOrder> {
-    return send(scope ? `/build-order?scope=${encodeURIComponent(scope)}` : "/build-order", { signal });
+export function getBuildOrder(
+    scope?: string,
+    signal?: AbortSignal,
+): Promise<BuildOrder> {
+    return send(
+        scope
+            ? `/build-order?scope=${encodeURIComponent(scope)}`
+            : "/build-order",
+        { signal },
+    );
 }
 
 // Marks a human gate cleared or not for this user (stored in the gitignored local.json).
-export function putGate(nodeId: string, index: number, cleared: boolean): Promise<{ node_id: string; index: number; cleared: boolean }> {
+export function putGate(
+    nodeId: string,
+    index: number,
+    cleared: boolean,
+): Promise<{ node_id: string; index: number; cleared: boolean }> {
     return send("/gates", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -579,22 +657,38 @@ export function getProposal(id: string): Promise<ProposalDiff> {
     return send(`/proposals/${encodeURIComponent(id)}`);
 }
 
-export function acceptOperation(id: string, index: number, confirmStale = false): Promise<void> {
-    return send(`/proposals/${encodeURIComponent(id)}/operations/${index}/accept`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm_stale: confirmStale }),
-    });
+export function acceptOperation(
+    id: string,
+    index: number,
+    confirmStale = false,
+): Promise<void> {
+    return send(
+        `/proposals/${encodeURIComponent(id)}/operations/${index}/accept`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ confirm_stale: confirmStale }),
+        },
+    );
 }
 
 export function rejectOperation(id: string, index: number): Promise<void> {
-    return send(`/proposals/${encodeURIComponent(id)}/operations/${index}/reject`, { method: "POST" });
+    return send(
+        `/proposals/${encodeURIComponent(id)}/operations/${index}/reject`,
+        { method: "POST" },
+    );
 }
 
 export type ProposalState = {
     proposal_id: string;
     status: string;
-    operations: { index: number; op: string; node_id: string; status: string; stale?: boolean }[];
+    operations: {
+        index: number;
+        op: string;
+        node_id: string;
+        status: string;
+        stale?: boolean;
+    }[];
 };
 
 export function getProposalState(id: string): Promise<ProposalState> {
@@ -602,21 +696,31 @@ export function getProposalState(id: string): Promise<ProposalState> {
 }
 
 export function acceptAll(id: string): Promise<AcceptAllResult> {
-    return send(`/proposals/${encodeURIComponent(id)}/accept`, { method: "POST" });
+    return send(`/proposals/${encodeURIComponent(id)}/accept`, {
+        method: "POST",
+    });
 }
 
 // Creates a new pending proposal from a proposal's accepted operations (by index; all when omitted).
-export async function restageProposal(proposalId: string, operations?: number[]): Promise<string> {
+export async function restageProposal(
+    proposalId: string,
+    operations?: number[],
+): Promise<string> {
     const result = await send<{ proposal_id: string }>("/proposals/restage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposal_id: proposalId, ...(operations ? { operations } : {}) }),
+        body: JSON.stringify({
+            proposal_id: proposalId,
+            ...(operations ? { operations } : {}),
+        }),
     });
     return result.proposal_id;
 }
 
 export function rejectAll(id: string): Promise<void> {
-    return send(`/proposals/${encodeURIComponent(id)}/reject`, { method: "POST" });
+    return send(`/proposals/${encodeURIComponent(id)}/reject`, {
+        method: "POST",
+    });
 }
 
 export function deleteProposal(id: string): Promise<void> {
@@ -645,13 +749,25 @@ export function stageGroup(input: StageGroupInput): Promise<ProposalDiff> {
     return stage("/proposals/group", input);
 }
 
-export function stageUngroup(nodeId: string, deleteContainer = false): Promise<ProposalDiff> {
-    return stage("/proposals/ungroup", { node_id: nodeId, delete_container: deleteContainer });
+export function stageUngroup(
+    nodeId: string,
+    deleteContainer = false,
+): Promise<ProposalDiff> {
+    return stage("/proposals/ungroup", {
+        node_id: nodeId,
+        delete_container: deleteContainer,
+    });
 }
 
 // newParentId "" moves the node to the root.
-export function stageReparent(nodeId: string, newParentId: string): Promise<ProposalDiff> {
-    return stage("/proposals/reparent", { node_id: nodeId, new_parent_id: newParentId });
+export function stageReparent(
+    nodeId: string,
+    newParentId: string,
+): Promise<ProposalDiff> {
+    return stage("/proposals/reparent", {
+        node_id: nodeId,
+        new_parent_id: newParentId,
+    });
 }
 
 export type EventHandlers = {
@@ -661,9 +777,16 @@ export type EventHandlers = {
 };
 
 // Unknown event names are ignored. proposals-changed refreshes the review surface only.
-export function dispatchEvent(name: string, data: string, handlers: EventHandlers) {
+export function dispatchEvent(
+    name: string,
+    data: string,
+    handlers: EventHandlers,
+) {
     if (name === "model-changed") {
-        const parsed = JSON.parse(data) as { node_ids?: string[]; relationship_ids?: string[] };
+        const parsed = JSON.parse(data) as {
+            node_ids?: string[];
+            relationship_ids?: string[];
+        };
         handlers.onModelChanged(parsed.node_ids ?? []);
         return;
     }
@@ -678,9 +801,12 @@ export function dispatchEvent(name: string, data: string, handlers: EventHandler
 
 export function subscribeEvents(handlers: EventHandlers): () => void {
     const source = new EventSource("/events");
-    const onModel = (event: MessageEvent) => dispatchEvent("model-changed", event.data, handlers);
-    const onIntegrity = (event: MessageEvent) => dispatchEvent("integrity-changed", event.data, handlers);
-    const onProposals = (event: MessageEvent) => dispatchEvent("proposals-changed", event.data, handlers);
+    const onModel = (event: MessageEvent) =>
+        dispatchEvent("model-changed", event.data, handlers);
+    const onIntegrity = (event: MessageEvent) =>
+        dispatchEvent("integrity-changed", event.data, handlers);
+    const onProposals = (event: MessageEvent) =>
+        dispatchEvent("proposals-changed", event.data, handlers);
     source.addEventListener("model-changed", onModel);
     source.addEventListener("integrity-changed", onIntegrity);
     source.addEventListener("proposals-changed", onProposals);
@@ -695,7 +821,11 @@ export function subscribeEvents(handlers: EventHandlers): () => void {
 // Workflow methods (ADR 0013). There is no SSE for config, so callers refetch after their own PUT.
 export type StageInfo = { id: string; name: string; preamble?: string };
 export type LintSeverity = "off" | "advisory" | "enforced";
-export type MethodRule = { id: string; severity: LintSeverity; params?: Record<string, unknown> };
+export type MethodRule = {
+    id: string;
+    severity: LintSeverity;
+    params?: Record<string, unknown>;
+};
 export type MethodDetail = {
     id: string;
     name: string;
@@ -765,12 +895,18 @@ export function getMethod(signal?: AbortSignal): Promise<MethodDetail> {
     return send("/method", { signal });
 }
 
-export function getMethods(signal?: AbortSignal): Promise<{ methods: MethodSummary[] }> {
+export function getMethods(
+    signal?: AbortSignal,
+): Promise<{ methods: MethodSummary[] }> {
     return send("/methods", { signal });
 }
 
 export function putMethod(id: string): Promise<PutMethodResult> {
-    return send("/method", { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ id }) });
+    return send("/method", {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({ id }),
+    });
 }
 
 export function getStage(signal?: AbortSignal): Promise<StageState> {
@@ -778,10 +914,17 @@ export function getStage(signal?: AbortSignal): Promise<StageState> {
 }
 
 export function putStage(id: string): Promise<StageState> {
-    return send("/stage", { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ id }) });
+    return send("/stage", {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({ id }),
+    });
 }
 
-export function getCheckModel(opts: { includeDrift?: boolean; all?: boolean } = {}, signal?: AbortSignal): Promise<CheckModelResult> {
+export function getCheckModel(
+    opts: { includeDrift?: boolean; all?: boolean } = {},
+    signal?: AbortSignal,
+): Promise<CheckModelResult> {
     const q = new URLSearchParams();
     if (opts.includeDrift) q.set("include_drift", "1");
     if (opts.all) q.set("all", "1");
@@ -806,8 +949,15 @@ export function getParts(signal?: AbortSignal): Promise<ScopeInfo> {
 }
 
 // Sets the scope and/or adds or replaces one part. At least one of scope and part is required.
-export function putParts(body: { scope?: ModelScope; part?: Part }): Promise<ScopeInfo> {
-    return send("/parts", { method: "PUT", headers: jsonHeaders, body: JSON.stringify(body) });
+export function putParts(body: {
+    scope?: ModelScope;
+    part?: Part;
+}): Promise<ScopeInfo> {
+    return send("/parts", {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify(body),
+    });
 }
 
 export function deletePart(id: string): Promise<ScopeInfo> {
@@ -823,12 +973,20 @@ export type ProposalPolicyInfo = {
     reason?: string;
 };
 
-export function getProposalPolicy(signal?: AbortSignal): Promise<ProposalPolicyInfo> {
+export function getProposalPolicy(
+    signal?: AbortSignal,
+): Promise<ProposalPolicyInfo> {
     return send("/policy/proposals", { signal });
 }
 
-export function putProposalPolicy(autoAccept: boolean): Promise<ProposalPolicyInfo> {
-    return send("/policy/proposals", { method: "PUT", headers: jsonHeaders, body: JSON.stringify({ auto_accept: autoAccept }) });
+export function putProposalPolicy(
+    autoAccept: boolean,
+): Promise<ProposalPolicyInfo> {
+    return send("/policy/proposals", {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({ auto_accept: autoAccept }),
+    });
 }
 
 export type AuditActor = "architect-agent" | "human";
@@ -860,7 +1018,10 @@ export type AuditDigest = {
     entries: AuditEntry[];
 };
 
-export function getProposalAudit(opts: { since?: string; actor?: AuditActor } = {}, signal?: AbortSignal): Promise<{ entries: AuditEntry[] }> {
+export function getProposalAudit(
+    opts: { since?: string; actor?: AuditActor } = {},
+    signal?: AbortSignal,
+): Promise<{ entries: AuditEntry[] }> {
     const q = new URLSearchParams();
     if (opts.since) q.set("since", opts.since);
     if (opts.actor) q.set("actor", opts.actor);
@@ -869,7 +1030,10 @@ export function getProposalAudit(opts: { since?: string; actor?: AuditActor } = 
 }
 
 // actor defaults to "architect-agent" on the server.
-export function getProposalAuditDigest(opts: { since?: string; actor?: AuditActor } = {}, signal?: AbortSignal): Promise<AuditDigest> {
+export function getProposalAuditDigest(
+    opts: { since?: string; actor?: AuditActor } = {},
+    signal?: AbortSignal,
+): Promise<AuditDigest> {
     const q = new URLSearchParams();
     if (opts.since) q.set("since", opts.since);
     if (opts.actor) q.set("actor", opts.actor);
@@ -877,9 +1041,16 @@ export function getProposalAuditDigest(opts: { since?: string; actor?: AuditActo
     return send(`/proposals/audit/digest${qs ? `?${qs}` : ""}`, { signal });
 }
 
-
 // The evidence ledger (committed, append-only records per node). See docs/contracts/ledger.md.
-export type LedgerKind = "review" | "finding" | "finding_status" | "verify_run" | "decision" | "decision_answer" | "change_note" | "override";
+export type LedgerKind =
+    | "review"
+    | "finding"
+    | "finding_status"
+    | "verify_run"
+    | "decision"
+    | "decision_answer"
+    | "change_note"
+    | "override";
 export type FindingSeverity = "blocker" | "major" | "minor";
 
 export type LedgerRecord = {
@@ -926,21 +1097,53 @@ export type LedgerSummary = {
     edge_proofs?: LedgerRecord[];
 };
 
-export function getLedger(nodeId: string, signal?: AbortSignal): Promise<{ records: LedgerRecord[]; summary?: LedgerSummary }> {
+export function getLedger(
+    nodeId: string,
+    signal?: AbortSignal,
+): Promise<{ records: LedgerRecord[]; summary?: LedgerSummary }> {
     return send(`/ledger?node=${encodeURIComponent(nodeId)}`, { signal });
 }
 
 // Every open finding and unanswered decision in the project.
 // done_blockers: for each node awaiting review, why the server would refuse done (absent = it would pass).
-export function getFindings(signal?: AbortSignal): Promise<{ findings: LedgerFinding[]; decisions: LedgerDecision[]; done_blockers: Record<string, string[]>; text_stale: Record<string, string[]>; agent_closed?: AgentClosedFinding[] }> {
+export function getFindings(
+    signal?: AbortSignal,
+): Promise<{
+    findings: LedgerFinding[];
+    decisions: LedgerDecision[];
+    done_blockers: Record<string, string[]>;
+    text_stale: Record<string, string[]>;
+    agent_closed?: AgentClosedFinding[];
+}> {
     return send("/findings", { signal });
 }
 
 export type LedgerPost =
-    | { kind: "finding_status"; ref: string; status: "resolved" | "waived" | "open"; assignee?: "agent"; reason?: string; by?: string }
+    | {
+          kind: "finding_status";
+          ref: string;
+          status: "resolved" | "waived" | "open";
+          assignee?: "agent";
+          reason?: string;
+          by?: string;
+      }
     | { kind: "decision_answer"; ref: string; answer: string; by?: string }
-    | { kind: "finding"; node_id: string; severity: FindingSeverity; text: string; location?: string; by?: string; text_sync?: boolean }
-    | { kind: "review"; node_id: string; verdict: "approve" | "changes" | "blocker"; by: string; commit?: string };
+    | {
+          kind: "finding";
+          node_id: string;
+          severity: FindingSeverity;
+          text: string;
+          location?: string;
+          by?: string;
+          text_sync?: boolean;
+      }
+    | {
+          kind: "review";
+          node_id: string;
+          verdict: "approve" | "changes" | "blocker";
+          by: string;
+          commit?: string;
+      };
 
 export function postLedger(rec: LedgerPost): Promise<LedgerRecord> {
     const { kind, ...body } = rec;
@@ -951,4 +1154,7 @@ export function postLedger(rec: LedgerPost): Promise<LedgerRecord> {
     });
 }
 
-export type AgentClosedFinding = { finding: LedgerRecord; closing: LedgerRecord };
+export type AgentClosedFinding = {
+    finding: LedgerRecord;
+    closing: LedgerRecord;
+};
