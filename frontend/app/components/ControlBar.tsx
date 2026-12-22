@@ -1,5 +1,12 @@
 import clsx from "clsx";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+    type ReactNode,
+    type Ref,
+} from "react";
 import { Tooltip } from "./tooltip";
 import type { ControlBarTool } from "./types";
 import {
@@ -16,8 +23,8 @@ import {
     RouteIcon,
     RedoIcon,
     ScanSearchIcon,
-    ScrollTextIcon,
     UndoIcon,
+    InboxIcon,
 } from "lucide-react";
 import { StructurePanel } from "./structure-panel";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -26,10 +33,16 @@ import { ProjectRulesSheet } from "./project-rules";
 import { MethodSheet } from "./method-sheet";
 import { ModelCheckSheet } from "./model-check-sheet";
 import { RunPlanSheet } from "./run-plan-sheet";
-import { ArchitectAcceptedSheet } from "./architect-accepted-sheet";
+import { InboxSheet } from "./inbox-sheet";
+import { useInboxCount } from "../hooks/use-inbox-count";
 import { StageControl } from "./stage-control";
 import { groupButtonLabel } from "../canvas-structure";
-import { barStore, escapeAction, focusAfterTransition, resolveBarMode } from "../bottom-bar";
+import {
+    barStore,
+    escapeAction,
+    focusAfterTransition,
+    resolveBarMode,
+} from "../bottom-bar";
 import { useShortcuts } from "../hooks/use-shortcuts";
 import {
     detectPlatform,
@@ -39,7 +52,14 @@ import {
 } from "../shortcuts";
 import styles from "./overlay.module.css";
 
-type Panel = "shortcuts" | "docs" | "rules" | "method" | "check" | "plan" | "accepted";
+type Panel =
+    | "shortcuts"
+    | "docs"
+    | "rules"
+    | "method"
+    | "check"
+    | "plan"
+    | "inbox";
 
 type ControlButtonConfig = {
     tool: ControlBarTool;
@@ -55,17 +75,42 @@ const CONTROL_BUTTON_GROUPS: Record<
     ControlButtonConfig[]
 > = {
     interaction: [
-        { tool: "grab", label: "Grab tool", displayTitle: "Grab", shortcut: "tool-grab" },
-        { tool: "pointer", label: "Pointer tool", displayTitle: "Pointer", shortcut: "tool-pointer" },
+        {
+            tool: "grab",
+            label: "Grab tool",
+            displayTitle: "Grab",
+            shortcut: "tool-grab",
+        },
+        {
+            tool: "pointer",
+            label: "Pointer tool",
+            displayTitle: "Pointer",
+            shortcut: "tool-pointer",
+        },
     ],
     history: [
         { tool: "undo", label: "Undo", displayTitle: "Undo", shortcut: "undo" },
         { tool: "redo", label: "Redo", displayTitle: "Redo", shortcut: "redo" },
     ],
     zoom: [
-        { tool: "zoom-in", label: "Zoom in", displayTitle: "Zoom in", shortcut: "zoom-in" },
-        { tool: "zoom-out", label: "Zoom out", displayTitle: "Zoom out", shortcut: "zoom-out" },
-        { tool: "recenter", label: "Re-center", displayTitle: "Re-center", shortcut: "fit-view" },
+        {
+            tool: "zoom-in",
+            label: "Zoom in",
+            displayTitle: "Zoom in",
+            shortcut: "zoom-in",
+        },
+        {
+            tool: "zoom-out",
+            label: "Zoom out",
+            displayTitle: "Zoom out",
+            shortcut: "zoom-out",
+        },
+        {
+            tool: "recenter",
+            label: "Re-center",
+            displayTitle: "Re-center",
+            shortcut: "fit-view",
+        },
     ],
 };
 
@@ -132,7 +177,8 @@ function BarButton({
                     selected
                         ? "bg-primary text-primary-foreground"
                         : "bg-transparent text-foreground hover:bg-accent hover:ring-1 hover:ring-inset hover:ring-border",
-                    disabled && "cursor-not-allowed opacity-40 hover:bg-transparent hover:ring-0",
+                    disabled &&
+                        "cursor-not-allowed opacity-40 hover:bg-transparent hover:ring-0",
                     focusRing,
                 )}
             >
@@ -142,8 +188,18 @@ function BarButton({
     );
 }
 
-function Divider() {
-    return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-foreground/25" />;
+// Count circle above and right of a bar icon. The button's label carries the number for
+// screen readers, so this is hidden from them.
+function CountBadge({ count }: { count: number }) {
+    if (count <= 0) return null;
+    return (
+        <span
+            aria-hidden
+            className="pointer-events-none absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground"
+        >
+            {count > 99 ? "99+" : count}
+        </span>
+    );
 }
 
 const pillClass =
@@ -185,7 +241,11 @@ export function ControlBar({
     // Bumped by the app on model-changed events, so the stage chip and Method sheet refetch after outside changes.
     externalVersion?: number;
 }) {
-    const session = useSyncExternalStore(barStore.subscribe, barStore.get, barStore.getServerSnapshot);
+    const session = useSyncExternalStore(
+        barStore.subscribe,
+        barStore.get,
+        barStore.getServerSnapshot,
+    );
     const mode = resolveBarMode(session);
     const [panel, setPanel] = useState<null | Panel>(null);
     // Bumped when the method or stage changes so the stage chip refetches (no SSE for config).
@@ -197,7 +257,7 @@ export function ControlBar({
     const methodButtonRef = useRef<HTMLButtonElement>(null);
     const checkButtonRef = useRef<HTMLButtonElement>(null);
     const planButtonRef = useRef<HTMLButtonElement>(null);
-    const acceptedButtonRef = useRef<HTMLButtonElement>(null);
+    const inboxButtonRef = useRef<HTMLButtonElement>(null);
     const groupButtonRef = useRef<HTMLButtonElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
     const prevMode = useRef(mode);
@@ -214,8 +274,14 @@ export function ControlBar({
         prevMode.current = mode;
         if (target === "group-button") groupButtonRef.current?.focus();
         else if (target === "selected-tool")
-            toolbarRef.current?.querySelector<HTMLElement>("[aria-pressed=true]")?.focus();
+            toolbarRef.current
+                ?.querySelector<HTMLElement>("[aria-pressed=true]")
+                ?.focus();
     }, [mode]);
+
+    // Ledger actions taken in the Inbox emit no model event, so closing it also recounts.
+    const [inboxClosed, setInboxClosed] = useState(0);
+    const waiting = useInboxCount(externalVersion + inboxClosed);
 
     function handleButtonClick(tool: ControlBarTool) {
         switch (tool) {
@@ -258,7 +324,8 @@ export function ControlBar({
             "zoom-in": onZoomIn,
             "zoom-out": onZoomOut,
             "fit-view": onRecenter,
-            "open-shortcuts": () => openPanel("shortcuts", shortcutsButtonRef.current),
+            "open-shortcuts": () =>
+                openPanel("shortcuts", shortcutsButtonRef.current),
             close: () => {
                 const action = escapeAction(mode);
                 if (action === "clear-selection") session.onClearSelection();
@@ -284,7 +351,11 @@ export function ControlBar({
         ) : null;
     } else if (mode === "selection") {
         content = (
-            <div role="group" aria-label="Selection" className="flex items-center gap-2 px-2 text-[11px] text-foreground">
+            <div
+                role="group"
+                aria-label="Selection"
+                className="flex items-center gap-2 px-2 text-[11px] text-foreground"
+            >
                 <span className="font-medium" aria-live="polite">
                     {session.selectedCount} selected
                 </span>
@@ -292,7 +363,9 @@ export function ControlBar({
                     ref={groupButtonRef}
                     type="button"
                     aria-label={groupButtonLabel(session.selectedCount)}
-                    onClick={(event) => session.onOpenGroup(event.currentTarget)}
+                    onClick={(event) =>
+                        session.onOpenGroup(event.currentTarget)
+                    }
                     className={`${barButtonClass} bg-primary text-primary-foreground`}
                 >
                     Group
@@ -309,30 +382,74 @@ export function ControlBar({
         );
     } else {
         content = (
-            <div ref={toolbarRef} role="toolbar" aria-label="Canvas tools" className="flex items-center">
-                {Object.entries(CONTROL_BUTTON_GROUPS).map(([groupKey, groupButtons]) => (
-                    <div key={groupKey} className="flex items-center gap-0.5">
-                        {groupButtons.map(({ tool, label, displayTitle, shortcut }) => {
-                            const isTool = tool === "grab" || tool === "pointer";
-                            const detail = tool === "undo" ? undoLabel : tool === "redo" ? redoLabel : null;
-                            const title = detail ? `${displayTitle ?? label}: ${detail}` : (displayTitle ?? label);
-                            return (
-                                <BarButton
-                                    key={tool}
-                                    label={label}
-                                    tooltip={shortcut ? withShortcut(title, shortcut, platform) : title}
-                                    selected={isTool && selectedTool === tool}
-                                    pressed={isTool ? selectedTool === tool : undefined}
-                                    disabled={isDisabled(tool)}
-                                    onClick={() => handleButtonClick(tool)}
-                                >
-                                    <GetControlBarIcon tool={tool} />
-                                </BarButton>
-                            );
-                        })}
-                        <Divider />
-                    </div>
-                ))}
+            <div
+                ref={toolbarRef}
+                role="toolbar"
+                aria-label="Canvas tools"
+                className="flex items-center"
+            >
+                {Object.entries(CONTROL_BUTTON_GROUPS).map(
+                    ([groupKey, groupButtons]) => (
+                        <div
+                            key={groupKey}
+                            className="mr-2 flex items-center gap-0.5"
+                        >
+                            {groupButtons.map(
+                                ({ tool, label, displayTitle, shortcut }) => {
+                                    const isTool =
+                                        tool === "grab" || tool === "pointer";
+                                    const detail =
+                                        tool === "undo"
+                                            ? undoLabel
+                                            : tool === "redo"
+                                              ? redoLabel
+                                              : null;
+                                    const title = detail
+                                        ? `${displayTitle ?? label}: ${detail}`
+                                        : (displayTitle ?? label);
+                                    return (
+                                        <BarButton
+                                            key={tool}
+                                            label={label}
+                                            tooltip={
+                                                shortcut
+                                                    ? withShortcut(
+                                                          title,
+                                                          shortcut,
+                                                          platform,
+                                                      )
+                                                    : title
+                                            }
+                                            selected={
+                                                isTool && selectedTool === tool
+                                            }
+                                            pressed={
+                                                isTool
+                                                    ? selectedTool === tool
+                                                    : undefined
+                                            }
+                                            disabled={isDisabled(tool)}
+                                            onClick={() =>
+                                                handleButtonClick(tool)
+                                            }
+                                        >
+                                            <GetControlBarIcon tool={tool} />
+                                        </BarButton>
+                                    );
+                                },
+                            )}
+                        </div>
+                    ),
+                )}
+                <div className="ml-2 mr-4">
+                    <StageControl
+                        version={configVersion + externalVersion}
+                        onChanged={() => setConfigVersion((n) => n + 1)}
+                        onOpenCheck={() =>
+                            openPanel("check", checkButtonRef.current)
+                        }
+                    />
+                </div>
                 <div className="flex items-center gap-0.5">
                     {reviewCount > 0 && onOpenReview ? (
                         <span className="relative inline-flex">
@@ -343,25 +460,17 @@ export function ControlBar({
                             >
                                 <ClipboardCheckIcon className="h-4 w-4" />
                             </BarButton>
-                            <span
-                                aria-hidden
-                                className="pointer-events-none absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] leading-4 font-semibold text-primary-foreground"
-                            >
-                                {reviewCount}
-                            </span>
+                            <CountBadge count={reviewCount} />
                         </span>
                     ) : null}
-                    <StageControl
-                        version={configVersion + externalVersion}
-                        onChanged={() => setConfigVersion((n) => n + 1)}
-                        onOpenCheck={() => openPanel("check", checkButtonRef.current)}
-                    />
                     <BarButton
                         label="Method"
                         tooltip="Method"
                         buttonRef={methodButtonRef}
                         haspopup="dialog"
-                        onClick={() => openPanel("method", methodButtonRef.current)}
+                        onClick={() =>
+                            openPanel("method", methodButtonRef.current)
+                        }
                     >
                         <WorkflowIcon className="h-4 w-4" />
                     </BarButton>
@@ -370,7 +479,9 @@ export function ControlBar({
                         tooltip="Model check"
                         buttonRef={checkButtonRef}
                         haspopup="dialog"
-                        onClick={() => openPanel("check", checkButtonRef.current)}
+                        onClick={() =>
+                            openPanel("check", checkButtonRef.current)
+                        }
                     >
                         <ShieldCheckIcon className="h-4 w-4" />
                     </BarButton>
@@ -383,30 +494,47 @@ export function ControlBar({
                     >
                         <RouteIcon className="h-4 w-4" />
                     </BarButton>
-                    <BarButton
-                        label="Architect accepted"
-                        tooltip="Architect accepted"
-                        buttonRef={acceptedButtonRef}
-                        haspopup="dialog"
-                        onClick={() => openPanel("accepted", acceptedButtonRef.current)}
-                    >
-                        <ScrollTextIcon className="h-4 w-4" />
-                    </BarButton>
+                    <span className="relative inline-flex">
+                        <BarButton
+                            label={
+                                waiting > 0
+                                    ? `Inbox, ${waiting} waiting`
+                                    : "Inbox"
+                            }
+                            tooltip="Inbox"
+                            buttonRef={inboxButtonRef}
+                            haspopup="dialog"
+                            onClick={() =>
+                                openPanel("inbox", inboxButtonRef.current)
+                            }
+                        >
+                            <InboxIcon className="h-4 w-4" />
+                        </BarButton>
+                        <CountBadge count={waiting} />
+                    </span>
                     <BarButton
                         label="Project rules"
                         tooltip="Project rules"
                         buttonRef={rulesButtonRef}
                         haspopup="dialog"
-                        onClick={() => openPanel("rules", rulesButtonRef.current)}
+                        onClick={() =>
+                            openPanel("rules", rulesButtonRef.current)
+                        }
                     >
                         <ListChecksIcon className="h-4 w-4" />
                     </BarButton>
                     <BarButton
                         label="Keyboard shortcuts"
-                        tooltip={withShortcut("Keyboard shortcuts", "open-shortcuts", platform)}
+                        tooltip={withShortcut(
+                            "Keyboard shortcuts",
+                            "open-shortcuts",
+                            platform,
+                        )}
                         buttonRef={shortcutsButtonRef}
                         haspopup="dialog"
-                        onClick={() => openPanel("shortcuts", shortcutsButtonRef.current)}
+                        onClick={() =>
+                            openPanel("shortcuts", shortcutsButtonRef.current)
+                        }
                     >
                         <KeyboardIcon className="h-4 w-4" />
                     </BarButton>
@@ -440,29 +568,48 @@ export function ControlBar({
                 />
             ) : null}
             {panel === "rules" ? (
-                <ProjectRulesSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} />
+                <ProjectRulesSheet
+                    onClose={() => setPanel(null)}
+                    returnFocusRef={lastPanelOpener}
+                />
             ) : null}
             {panel === "method" ? (
                 <MethodSheet
                     version={configVersion + externalVersion}
                     onClose={() => setPanel(null)}
                     onChanged={() => setConfigVersion((n) => n + 1)}
-                    onOpenCheck={() => openPanel("check", methodButtonRef.current)}
-                    onOpenAccepted={() => openPanel("accepted", methodButtonRef.current)}
                     returnFocusRef={lastPanelOpener}
                 />
             ) : null}
-            {panel === "check" ? <ModelCheckSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} /> : null}
-            {panel === "plan" ? (
-                <RunPlanSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
+            {panel === "check" ? (
+                <ModelCheckSheet
+                    onClose={() => setPanel(null)}
+                    returnFocusRef={lastPanelOpener}
+                />
             ) : null}
-            {panel === "accepted" ? (
-                <ArchitectAcceptedSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} version={externalVersion} />
+            {panel === "plan" ? (
+                <RunPlanSheet
+                    onClose={() => setPanel(null)}
+                    returnFocusRef={lastPanelOpener}
+                    version={externalVersion}
+                />
+            ) : null}
+            {panel === "inbox" ? (
+                <InboxSheet
+                    onClose={() => {
+                        setPanel(null);
+                        setInboxClosed((n) => n + 1);
+                    }}
+                    returnFocusRef={lastPanelOpener}
+                    version={externalVersion}
+                />
             ) : null}
             {panel === "docs" ? (
                 <DocsSheet
                     onClose={() => setPanel(null)}
-                    onOpenShortcuts={() => openPanel("shortcuts", shortcutsButtonRef.current)}
+                    onOpenShortcuts={() =>
+                        openPanel("shortcuts", shortcutsButtonRef.current)
+                    }
                     returnFocusRef={lastPanelOpener}
                 />
             ) : null}

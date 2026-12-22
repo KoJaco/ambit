@@ -7,10 +7,11 @@ import { ModeToggle } from "./ui/mode-toggle";
 
 // Right-edge sheet: full height of its rail, rounded on the left only, flush to the screen edge.
 export const rightRailPanelClass =
-    "pointer-events-auto relative flex h-full max-h-full w-full flex-col gap-6 overflow-y-auto rounded-l-[20px] border-y border-l border-border bg-card p-6 text-sm shadow-lg";
+    "pointer-events-auto relative flex h-full max-h-full w-full flex-col gap-6 overflow-y-auto rounded-l-[20px] border-y border-l border-border bg-card p-6 text-sm shadow-lg bg-accent";
 
 // Slide-and-fade exit. Reduced motion unmounts at once (usePanelPresence), so no animation runs.
-export const panelExitClass = "animate-out slide-out-to-right fade-out fill-mode-forwards duration-150 motion-reduce:animate-none";
+export const panelExitClass =
+    "animate-out slide-out-to-right fade-out fill-mode-forwards duration-150 motion-reduce:animate-none";
 
 export function RightRailPanel({
     children,
@@ -33,14 +34,21 @@ export function RightRailPanel({
     exiting?: boolean;
 }) {
     useEffect(() => registerRailPanel("panels"), []);
-    useEffect(() => (railKind ? registerRailPanel(railKind) : undefined), [railKind]);
+    useEffect(
+        () => (railKind ? registerRailPanel(railKind) : undefined),
+        [railKind],
+    );
     return (
         <aside
             aria-label={label}
             aria-hidden={exiting || undefined}
             inert={exiting || undefined}
             tabIndex={-1}
-            className={clsx(rightRailPanelClass, exiting && clsx(panelExitClass, "pointer-events-none"), className)}
+            className={clsx(
+                rightRailPanelClass,
+                exiting && clsx(panelExitClass, "pointer-events-none"),
+                className,
+            )}
             onPointerDown={onPointerDown}
             onKeyDown={onKeyDown}
         >
@@ -64,7 +72,12 @@ export function PanelHeaderActions({
 }) {
     useEffect(() => registerRailPanel("toggles"), []);
     return (
-        <div className={clsx("flex shrink-0 items-center gap-1.5", floating && "absolute top-4 right-4 z-10")}>
+        <div
+            className={clsx(
+                "flex shrink-0 items-center gap-1.5",
+                floating && "absolute top-4 right-4 z-10",
+            )}
+        >
             <ModeToggle />
             {onClose && !hideClose ? (
                 <Tooltip label={closeLabel}>

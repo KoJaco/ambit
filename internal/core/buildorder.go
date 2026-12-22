@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"math/bits"
 	"sort"
 )
 
@@ -46,6 +47,9 @@ type BuildItem struct {
 	GatedBy []NodeID `json:"gated_by,omitempty"`
 	// HumanGates is the node's human gates with their cleared state.
 	HumanGates []GateState `json:"human_gates,omitempty"`
+	// BlocksCount is how many unfinished nodes wait on this one, directly or through other
+	// waiting nodes. It is 0 for a done node.
+	BlocksCount int `json:"blocks_count"`
 }
 
 // ExternalItem is a node flagged external: outside the build, so not in order or waves.
@@ -86,6 +90,8 @@ type CompactBuildOrder struct {
 	Unordered   []NodeID      `json:"unordered"`
 	Externals   []NodeID      `json:"externals"`
 	ReadyNow    []NodeID      `json:"ready_now"`
+	Startable   []NodeID      `json:"startable"`
+	InFlight    []NodeID      `json:"in_flight"`
 	MaxParallel int           `json:"max_parallel"`
 	ParallelSet []NodeID      `json:"parallel_set"`
 }
@@ -93,7 +99,7 @@ type CompactBuildOrder struct {
 // Compact reduces the result to a CompactBuildOrder.
 func (r BuildOrderResult) Compact() CompactBuildOrder {
 	c := CompactBuildOrder{Scope: r.Scope, Order: make([]CompactItem, 0, len(r.Order)), Waves: r.Waves, Cycles: r.Cycles,
-		Unordered: r.Unordered, Externals: []NodeID{}, ReadyNow: r.ReadyNow, MaxParallel: r.MaxParallel, ParallelSet: r.ParallelSet}
+		Unordered: r.Unordered, Externals: []NodeID{}, ReadyNow: r.ReadyNow, Startable: r.Startable, InFlight: r.InFlight, MaxParallel: r.MaxParallel, ParallelSet: r.ParallelSet}
 	for _, it := range r.Order {
 		c.Order = append(c.Order, CompactItem{ID: it.ID, Class: it.Class, Wave: it.Wave, Done: it.Done})
 	}
@@ -130,6 +136,12 @@ type BuildOrderResult struct {
 	Externals []ExternalItem `json:"externals"`
 	// ReadyNow lists the ordered nodes that are not blocked, not done and not external.
 	ReadyNow []NodeID `json:"ready_now"`
+	// Startable is the part of ReadyNow an agent can start now: agent-parallel class and not
+	// already started or awaiting review.
+	Startable []NodeID `json:"startable"`
+	// InFlight is the part of ReadyNow already in_progress or needs_review: work exists,
+	// do not start it again.
+	InFlight []NodeID `json:"in_flight"`
 	// MaxParallel is the size of ParallelSet: a greedy (model order) packing of ReadyNow
 	// into nodes whose implementation globs do not overlap, so they can be built at once.
 	MaxParallel int      `json:"max_parallel"`
@@ -170,7 +182,7 @@ func BuildOrderWith(idx *Index, opts BuildOrderOptions) (BuildOrderResult, error
 
 func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	res := BuildOrderResult{Scope: scope, Order: []BuildItem{}, Waves: [][]NodeID{}, Cycles: [][]NodeID{}, Unordered: []NodeID{},
-		Externals: []ExternalItem{}, ReadyNow: []NodeID{}, ParallelSet: []NodeID{}}
+		Externals: []ExternalItem{}, ReadyNow: []NodeID{}, Startable: []NodeID{}, InFlight: []NodeID{}, ParallelSet: []NodeID{}}
 	if scope != "" {
 		if _, ok := idx.Nodes[scope]; !ok {
 			return res, fmt.Errorf("%w: %q", ErrNotFound, scope)
@@ -286,6 +298,50 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	for _, w := range res.Waves {
 		sort.Slice(w, func(i, j int) bool { return pos[w[i]] < pos[w[j]] })
 	}
+	// BlocksCount: how many unfinished ordered nodes wait on each node, directly or through
+	// other waiting nodes. The edges are the ordering edges: a dependency on a container
+	// waits on the container's buildable targets. Finished nodes neither wait nor block, and
+	// nodes in a cycle are not in Order, so they are not counted. Order is topological, so one
+	// reverse pass over bitsets (O(edges * nodes / 64)) gives the transitive sets.
+	at := map[NodeID]int{}
+	for i, it := range res.Order {
+		at[it.ID] = i
+	}
+	words := (len(res.Order) + 63) / 64
+	waiting := make([][]int, len(res.Order))
+	for j, it := range res.Order {
+		if it.Done {
+			continue
+		}
+		seen := map[int]bool{}
+		for _, d := range decl[it.ID] {
+			if idx.Nodes[d] == nil || idx.Nodes[d].External || done(d) {
+				continue
+			}
+			for _, t := range g.targets(d) {
+				if i, ok := at[t]; ok && !res.Order[i].Done && i != j && !seen[i] {
+					seen[i] = true
+					waiting[i] = append(waiting[i], j)
+				}
+			}
+		}
+	}
+	reach := make([][]uint64, len(res.Order))
+	for i := len(res.Order) - 1; i >= 0; i-- {
+		set := make([]uint64, words)
+		for _, j := range waiting[i] {
+			set[j/64] |= 1 << (uint(j) % 64)
+			for w, v := range reach[j] {
+				set[w] |= v
+			}
+		}
+		n := 0
+		for _, v := range set {
+			n += bits.OnesCount64(v)
+		}
+		res.Order[i].BlocksCount = n
+		reach[i] = set
+	}
 	for _, b := range members {
 		if !processed[b] {
 			res.Unordered = append(res.Unordered, b)
@@ -294,6 +350,12 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	for _, it := range res.Order {
 		if !it.Done && it.Class != ClassBlocked {
 			res.ReadyNow = append(res.ReadyNow, it.ID)
+			switch {
+			case it.Status == StatusInProgress || it.Status == StatusNeedsReview:
+				res.InFlight = append(res.InFlight, it.ID)
+			case it.Class == ClassAgentParallel:
+				res.Startable = append(res.Startable, it.ID)
+			}
 		}
 	}
 	// Only nodes an agent can start unattended are packed; needs-human nodes stay in ready_now.

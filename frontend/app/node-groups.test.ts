@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupNodesByType } from "./node-groups";
+import { filterByIdOrName, groupNodesByType } from "./node-groups";
 
 describe("groupNodesByType", () => {
     it("groups alphabetically with untyped last and sorts names inside", () => {
@@ -18,5 +18,17 @@ describe("groupNodesByType", () => {
 
     it("returns no groups for an empty list", () => {
         expect(groupNodesByType([])).toEqual([]);
+    });
+});
+
+describe("filterByIdOrName", () => {
+    const items = [{ id: "pay-svc", name: "Payments" }, { id: "ui", name: "Web UI" }];
+    it("matches id or name, case-insensitively", () => {
+        expect(filterByIdOrName(items, "PAY").map((i) => i.id)).toEqual(["pay-svc"]);
+        expect(filterByIdOrName(items, "web").map((i) => i.id)).toEqual(["ui"]);
+        expect(filterByIdOrName(items, "svc").map((i) => i.id)).toEqual(["pay-svc"]);
+    });
+    it("keeps everything for an empty query", () => {
+        expect(filterByIdOrName(items, "  ")).toHaveLength(2);
     });
 });

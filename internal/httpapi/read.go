@@ -334,10 +334,11 @@ func writeAPIError(w http.ResponseWriter, err error) {
 		errors.Is(err, core.ErrExists),
 		errors.Is(err, core.ErrContainerConflict),
 		errors.Is(err, core.ErrDependencyCycle),
-		errors.Is(err, core.ErrHasDependents):
+		errors.Is(err, core.ErrHasDependents),
+		errors.Is(err, core.ErrLedgerGate):
 		code = http.StatusConflict
 	case errors.Is(err, core.ErrInvalidLayoutKey), errors.Is(err, core.ErrBadOperation),
-		errors.Is(err, core.ErrBadContract), errors.Is(err, core.ErrBadNodeMeta), errors.Is(err, core.ErrBadConstraint), errors.Is(err, core.ErrBadDependency), errors.Is(err, core.ErrBadPart), errors.Is(err, core.ErrBadPolicy),
+		errors.Is(err, core.ErrBadContract), errors.Is(err, core.ErrBadNodeMeta), errors.Is(err, core.ErrBadConstraint), errors.Is(err, core.ErrBadDependency), errors.Is(err, core.ErrBadPart), errors.Is(err, core.ErrBadPolicy), errors.Is(err, core.ErrLedger),
 		errors.Is(err, core.ErrInvalidPresentation):
 		code = http.StatusBadRequest
 	}

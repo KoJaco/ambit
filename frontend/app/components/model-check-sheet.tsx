@@ -14,8 +14,8 @@ import {
     type LocatedRelationship,
 } from "../method-ui";
 import { useNodeSnapshots } from "../use-node-snapshots";
-import { Overlay } from "./overlay";
-import { CloseButton } from "./shortcuts-dialog";
+import { RefreshButton } from "./refresh-button";
+import { Sheet, sheetCardClass } from "./sheet";
 import { sheetButtonClass } from "./method-sheet";
 
 // Model lint findings, enforced first. Never blocks anything; the toggles only change what is reported.
@@ -109,35 +109,27 @@ export function ModelCheckSheet({
     const checkboxClass = "size-4 accent-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
     return (
-        <Overlay variant="sheet" labelledBy={titleId} onClose={onClose} returnFocusRef={returnFocusRef} initialFocusRef={closeRef}>
-            <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-3">
-                <h2 id={titleId} className="text-base font-semibold">
-                    Model check
-                </h2>
-                <CloseButton label="Close model check" onClick={onClose} buttonRef={closeRef} />
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-                <p className="text-sm text-muted-foreground">
-                    Checks the model against the active method's lint rules. It never blocks your work.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Sheet
+            title="Model check"
+            meta={result ? `${result.method}${result.stage ? `, ${result.stage}` : ""}` : null}
+            actions={<RefreshButton label="Run model check again" onClick={() => setReload((n) => n + 1)} />}
+            closeLabel="Close model check"
+            closeRef={closeRef}
+            onClose={onClose}
+            returnFocusRef={returnFocusRef}
+        >
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                     <label className="inline-flex min-h-6 items-center gap-2 text-sm">
                         <input type="checkbox" className={checkboxClass} checked={includeDrift} onChange={(e) => setIncludeDrift(e.target.checked)} />
-                        Include drift
+                        Include file drift
                     </label>
                     <label className="inline-flex min-h-6 items-center gap-2 text-sm">
                         <input type="checkbox" className={checkboxClass} checked={all} onChange={(e) => setAll(e.target.checked)} />
-                        All rules
+                        Include rules the method turns off
                     </label>
-                    <button type="button" className={sheetButtonClass} disabled={loading} onClick={() => setReload((n) => n + 1)}>
-                        Run again
-                    </button>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">
-                    Drift compares tracked files with node globs. All rules runs every rule as advisory, even ones the method turns off.
-                </p>
 
-                <div role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={`mt-4 text-sm font-medium ${error ? "text-destructive" : ""}`}>
+                <div role={error ? "alert" : "status"} aria-live={error ? "assertive" : "polite"} className={error ? "mt-4 text-sm font-medium text-destructive" : !loading && result && result.findings.length > 0 ? "sr-only" : "mt-4 text-sm font-medium"}>
                     {checkStatusLine({ loading, error, result })}
                 </div>
                 {goError ? (
@@ -148,10 +140,6 @@ export function ModelCheckSheet({
 
                 {result ? (
                     <>
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Method {result.method}
-                            {result.stage ? `, stage ${result.stage}` : ""}. Enforced {result.counts.enforced}, advisory {result.counts.advisory}, total {result.counts.total}.
-                        </p>
                         {groups.map((group) => (
                             <section key={group.severity} aria-label={`${group.label} findings`} className="mt-5">
                                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -166,7 +154,7 @@ export function ModelCheckSheet({
                                               ? nameOf(target.id)
                                               : relationshipDisplay(edges.get(target.id)?.rel, target.id, nameOf);
                                         return (
-                                            <li key={`${f.rule}-${f.node_id ?? f.relationship_id ?? ""}-${i}`} className="flex items-start justify-between gap-3 rounded-[14px] border border-border p-2.5">
+                                            <li key={`${f.rule}-${f.node_id ?? f.relationship_id ?? ""}-${i}`} className={`${sheetCardClass} flex items-start justify-between gap-3 p-2.5`}>
                                                 <div className="min-w-0">
                                                     <p className="font-mono text-xs text-muted-foreground">{f.rule}</p>
                                                     <p className="text-sm break-words">{f.message}</p>
@@ -235,7 +223,6 @@ export function ModelCheckSheet({
                         ) : null}
                     </>
                 ) : null}
-            </div>
-        </Overlay>
+        </Sheet>
     );
 }

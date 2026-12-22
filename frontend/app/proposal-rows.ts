@@ -28,17 +28,29 @@ export type ReviewRow = {
     groupKey: string;
 };
 
-export type RowVerb = "Create" | "Update" | "Delete" | "Connect" | "Remove connection" | "Rules" | "Rename" | "Other";
+export type RowVerb =
+    | "Create"
+    | "Update"
+    | "Delete"
+    | "Connect"
+    | "Remove connection"
+    | "Rules"
+    | "Rename"
+    | "Other";
 
 const missingNode = "node is missing";
 const noDependents = "node now has dependents";
 // Reasons the server refuses even with confirm_stale.
-const unconfirmable = (reason?: string) => reason === missingNode || reason === noDependents;
+const unconfirmable = (reason?: string) =>
+    reason === missingNode || reason === noDependents;
 
 // proposalRows shapes a server diff into one compact row per operation.
 // Stale is copied from the payload. This function does not compare hashes.
 // `existingNames` (id -> name of nodes outside the proposal) is a fallback before raw ids.
-export function proposalRows(diff: ProposalDiff, existingNames?: ReadonlyMap<string, string>): ReviewRow[] {
+export function proposalRows(
+    diff: ProposalDiff,
+    existingNames?: ReadonlyMap<string, string>,
+): ReviewRow[] {
     const names = nameLookup(diff, existingNames);
     return diff.operations.map((op) => {
         const missing = unconfirmable(op.stale_reason);
@@ -80,25 +92,33 @@ function summarize(op: OpDiff, names?: ReadonlyMap<string, string>): string {
         return `${name(op.relationship.from)} → ${name(op.relationship.to)}`;
     }
     if (op.op === "set_constraints") return "Project rules";
-    if (op.op === "rename_node") return `Rename ${op.node_id} → ${op.new_id ?? ""}`;
+    if (op.op === "rename_node")
+        return `Rename ${op.node_id} → ${op.new_id ?? ""}`;
     return `${op.op} ${name(op.node_id)}`;
 }
 
 function detailOf(op: OpDiff): string {
     if (op.error) return op.error;
     if (op.op === "create_node" && op.proposed) {
-        const parent = op.proposed.parent_id ? `parent ${op.proposed.parent_id}` : "root";
+        const parent = op.proposed.parent_id
+            ? `parent ${op.proposed.parent_id}`
+            : "root";
         return `${op.proposed.type} · ${parent}`;
     }
     if (op.op === "set_relationship" && op.relationship) {
         return edgeSummary(op);
     }
-    if (op.op === "set_constraints") return constraintsChangeText(op.current_constraints, op.proposed_constraints);
+    if (op.op === "set_constraints")
+        return constraintsChangeText(
+            op.current_constraints,
+            op.proposed_constraints,
+        );
     if (op.op === "update_node" && op.fields?.length) {
         return op.fields
             .map((field) => {
                 if (field === "spec") return "spec changed";
-                if (field === "contract") return `contract ${contractChangeSummary(op.current?.contract, op.proposed?.contract)}`;
+                if (field === "contract")
+                    return `contract ${contractChangeSummary(op.current?.contract, op.proposed?.contract)}`;
                 const current = fieldText(op.current, field);
                 const proposed = fieldText(op.proposed, field);
                 return `${field}: ${current} → ${proposed}`;
@@ -141,9 +161,17 @@ function edgeSummary(op: OpDiff): string {
     const was = edgeContractLine(op.current_relationship?.contract);
     const contract = edgeContractLine(rel.contract);
     if (rel.contract_cleared && !contract) {
-        return [rel.label, rel.kind, was ? `contract cleared (was: ${was})` : "contract cleared"].filter(Boolean).join(" · ");
+        return [
+            rel.label,
+            rel.kind,
+            was ? `contract cleared (was: ${was})` : "contract cleared",
+        ]
+            .filter(Boolean)
+            .join(" · ");
     }
-    return [rel.label, rel.kind, contract ? `contract: ${contract}` : ""].filter(Boolean).join(" · ");
+    return [rel.label, rel.kind, contract ? `contract: ${contract}` : ""]
+        .filter(Boolean)
+        .join(" · ");
 }
 
 // ---- review-panel presentation -------------------------------------------------------------
@@ -164,22 +192,32 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 export function humanField(field: string): string {
-    return FIELD_LABELS[field] ?? field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+    return (
+        FIELD_LABELS[field] ??
+        field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
+    );
 }
 
 // id -> display name, from every snapshot in the proposal.
 // `existing` fills in ids the proposal does not describe; the proposal's own names win.
-function nameLookup(diff: ProposalDiff, existing?: ReadonlyMap<string, string>): Map<string, string> {
+function nameLookup(
+    diff: ProposalDiff,
+    existing?: ReadonlyMap<string, string>,
+): Map<string, string> {
     const names = new Map<string, string>(existing ?? []);
     for (const op of diff.operations) {
-        for (const snap of [op.current, op.proposed]) if (snap) names.set(snap.id || op.node_id, snap.name);
+        for (const snap of [op.current, op.proposed])
+            if (snap) names.set(snap.id || op.node_id, snap.name);
     }
     return names;
 }
 
 // Ids shown in row titles (connection endpoints, update/delete targets) that neither the proposal
 // nor `known` can name yet.
-export function unresolvedRowIds(diff: ProposalDiff, known?: ReadonlyMap<string, unknown>): string[] {
+export function unresolvedRowIds(
+    diff: ProposalDiff,
+    known?: ReadonlyMap<string, unknown>,
+): string[] {
     const names = nameLookup(diff);
     const out = new Set<string>();
     const want = (id: string | undefined) => {
@@ -189,7 +227,8 @@ export function unresolvedRowIds(diff: ProposalDiff, known?: ReadonlyMap<string,
         if (op.op === "set_relationship" || op.op === "delete_relationship") {
             want(op.relationship?.from);
             want(op.relationship?.to);
-        } else if (op.op === "update_node" || op.op === "delete_node") want(op.node_id);
+        } else if (op.op === "update_node" || op.op === "delete_node")
+            want(op.node_id);
     }
     return [...out];
 }
@@ -227,10 +266,18 @@ function titleOf(op: OpDiff, names: Map<string, string>): string {
     }
     // A rename is about the id, so the row reads "Rename <old id> → <new id>" (the verb comes first).
     if (op.op === "rename_node") return `${op.node_id} → ${op.new_id ?? ""}`;
-    return op.proposed?.name ?? op.current?.name ?? names.get(op.node_id) ?? op.node_id;
+    return (
+        op.proposed?.name ??
+        op.current?.name ??
+        names.get(op.node_id) ??
+        op.node_id
+    );
 }
 
-function parentName(id: string | undefined, names: Map<string, string>): string {
+function parentName(
+    id: string | undefined,
+    names: Map<string, string>,
+): string {
     return id ? (names.get(id) ?? id) : "root";
 }
 
@@ -238,12 +285,21 @@ function changeOf(op: OpDiff, names: Map<string, string>): string {
     if (op.error) return op.error;
     if (op.op === "create_node" && op.proposed) {
         const extras = [
-            normalizeDependsOn(op.proposed.depends_on).length ? `depends on ${normalizeDependsOn(op.proposed.depends_on).length}` : "",
+            normalizeDependsOn(op.proposed.depends_on).length
+                ? `depends on ${normalizeDependsOn(op.proposed.depends_on).length}`
+                : "",
             contractIsEmpty(op.proposed.contract) ? "" : "has contract",
         ].filter(Boolean);
-        return [`${op.proposed.type} in ${parentName(op.proposed.parent_id, names)}`, ...extras].join(" · ");
+        return [
+            `${op.proposed.type} in ${parentName(op.proposed.parent_id, names)}`,
+            ...extras,
+        ].join(" · ");
     }
-    if (op.op === "set_constraints") return constraintsChangeText(op.current_constraints, op.proposed_constraints);
+    if (op.op === "set_constraints")
+        return constraintsChangeText(
+            op.current_constraints,
+            op.proposed_constraints,
+        );
     if (op.op === "delete_node") return "Removes the node";
     if (op.op === "rename_node") {
         const name = op.current?.name ?? names.get(op.node_id);
@@ -257,9 +313,14 @@ function changeOf(op: OpDiff, names: Map<string, string>): string {
         return op.fields
             .map((field) => {
                 if (field === "spec") return "Spec changed";
-                if (field === "contract") return `Contract ${contractChangeSummary(op.current?.contract, op.proposed?.contract)}`;
+                if (field === "contract")
+                    return `Contract ${contractChangeSummary(op.current?.contract, op.proposed?.contract)}`;
                 if (field === "depends_on") {
-                    const list = (node: NodeSnapshot | null) => dependsText(node?.depends_on, (id) => names.get(id) ?? id);
+                    const list = (node: NodeSnapshot | null) =>
+                        dependsText(
+                            node?.depends_on,
+                            (id) => names.get(id) ?? id,
+                        );
                     return `Depends on: ${list(op.current)} → ${list(op.proposed)}`;
                 }
                 if (field === "parent_id") {
@@ -275,7 +336,9 @@ function changeOf(op: OpDiff, names: Map<string, string>): string {
 function removeConnectionChange(op: OpDiff): string {
     const label = op.relationship?.label;
     const removed = op.removes_nodes ?? [];
-    const base = label ? `Removes connection "${label}"` : "Removes the connection";
+    const base = label
+        ? `Removes connection "${label}"`
+        : "Removes the connection";
     if (!removed.length) return base;
     return `${base} and ${removed.length} inside it: ${removed.map((n) => n.name || n.id).join(", ")}`;
 }
@@ -283,13 +346,19 @@ function removeConnectionChange(op: OpDiff): string {
 // Rows with the same key are interchangeable edits, e.g. seven nodes moved to the root.
 function groupKeyOf(op: OpDiff, names: Map<string, string>): string {
     if (op.op === "update_node" && op.fields?.length) {
-        const target = op.fields.includes("parent_id") ? parentName(op.proposed?.parent_id, names) : "";
+        const target = op.fields.includes("parent_id")
+            ? parentName(op.proposed?.parent_id, names)
+            : "";
         return `update|${op.fields.join(",")}|${target}`;
     }
     return op.op === "set_relationship" ? "set_relationship" : op.op;
 }
 
-const CANVAS_SOURCES = new Set(["group_nodes", "ungroup_node", "reparent_node"]);
+const CANVAS_SOURCES = new Set([
+    "group_nodes",
+    "ungroup_node",
+    "reparent_node",
+]);
 
 // Proposals staged from the canvas are the architect's own; anything else came through MCP.
 export function proposalOrigin(source: string | undefined): "You" | "Agent" {
@@ -315,7 +384,9 @@ export type AcceptAllPlan = {
 
 // What "Accept all" will do. The server applies the pending operations that are not stale and
 // reports the rest as skipped (docs/contracts/proposals.md, Staleness); nothing stale is swept through.
-export function acceptAllPlan(rows: Pick<ReviewRow, "status" | "stale">[]): AcceptAllPlan {
+export function acceptAllPlan(
+    rows: Pick<ReviewRow, "status" | "stale">[],
+): AcceptAllPlan {
     const pending = rows.filter((row) => row.status === "pending");
     const skip = pending.filter((row) => row.stale).length;
     const apply = pending.length - skip;
@@ -339,7 +410,8 @@ function plural(n: number, one: string, many = `${one}s`): string {
 // "Adds 5 nodes · 4 connections; Changes 1; Removes 1 connection".
 export function summarizeProposal(diff: ProposalDiff): ProposalSummaryLine {
     const pending = diff.operations.filter((op) => op.status === "pending");
-    const count = (name: string) => pending.filter((op) => op.op === name).length;
+    const count = (name: string) =>
+        pending.filter((op) => op.op === name).length;
     const nodesAdded = count("create_node");
     const edgesAdded = count("set_relationship");
     const changed = count("update_node");
@@ -348,17 +420,35 @@ export function summarizeProposal(diff: ProposalDiff): ProposalSummaryLine {
     const edgesRemoved = count("delete_relationship");
 
     const sections: string[] = [];
-    const adds = [nodesAdded ? plural(nodesAdded, "node") : "", edgesAdded ? plural(edgesAdded, "connection") : ""].filter(Boolean);
+    const adds = [
+        nodesAdded ? plural(nodesAdded, "node") : "",
+        edgesAdded ? plural(edgesAdded, "connection") : "",
+    ].filter(Boolean);
     if (adds.length) sections.push(`Adds ${adds.join(" · ")}`);
     if (changed) sections.push(`Changes ${changed}`);
     if (rulesChanged) sections.push("Changes project rules");
-    const removes = [nodesRemoved ? plural(nodesRemoved, "node") : "", edgesRemoved ? plural(edgesRemoved, "connection") : ""].filter(Boolean);
+    const removes = [
+        nodesRemoved ? plural(nodesRemoved, "node") : "",
+        edgesRemoved ? plural(edgesRemoved, "connection") : "",
+    ].filter(Boolean);
     if (removes.length) sections.push(`Removes ${removes.join(" · ")}`);
-    const other = pending.length - nodesAdded - edgesAdded - changed - rulesChanged - nodesRemoved - edgesRemoved;
+    const other =
+        pending.length -
+        nodesAdded -
+        edgesAdded -
+        changed -
+        rulesChanged -
+        nodesRemoved -
+        edgesRemoved;
     if (other > 0) sections.push(plural(other, "other change"));
 
     const origin = proposalOrigin(diff.source);
-    const source = origin === "You" ? "Staged by you" : diff.source ? `Proposed by ${diff.source}` : "Proposed by an agent";
+    const source =
+        origin === "You"
+            ? "Staged by you"
+            : diff.source
+              ? `Proposed by ${diff.source}`
+              : "Proposed by an agent";
     return {
         headline: sections.length ? sections.join("; ") : "No pending changes",
         source,
@@ -368,13 +458,24 @@ export function summarizeProposal(diff: ProposalDiff): ProposalSummaryLine {
 
 // Ids of existing parent zones that hierarchySections would title, but no snapshot in the
 // proposal names and `known` does not yet cover.
-export function unresolvedParentIds(diff: ProposalDiff, known?: ReadonlyMap<string, unknown>): string[] {
+export function unresolvedParentIds(
+    diff: ProposalDiff,
+    known?: ReadonlyMap<string, unknown>,
+): string[] {
     const names = nameLookup(diff);
     const out = new Set<string>();
     for (const op of diff.operations) {
-        if (op.op === "set_relationship" || op.op === "delete_relationship" || op.op === "set_constraints") continue;
-        const parent = (op.op === "create_node" ? op.proposed : (op.current ?? op.proposed))?.parent_id;
-        if (parent && !names.has(parent) && !known?.has(parent)) out.add(parent);
+        if (
+            op.op === "set_relationship" ||
+            op.op === "delete_relationship" ||
+            op.op === "set_constraints"
+        )
+            continue;
+        const parent = (
+            op.op === "create_node" ? op.proposed : (op.current ?? op.proposed)
+        )?.parent_id;
+        if (parent && !names.has(parent) && !known?.has(parent))
+            out.add(parent);
     }
     return [...out];
 }
@@ -390,14 +491,19 @@ export type HierarchySection = {
 // Groups a proposal's rows by where they land: each new zone (a created node with created
 // descendants, with the nodes and connections inside it), each existing zone that gets other
 // changes (named from the proposal, else from `existingNames`), then one Connections section for edges that reach outside a new zone.
-export function hierarchySections(diff: ProposalDiff, existingNames?: ReadonlyMap<string, string>): HierarchySection[] {
+export function hierarchySections(
+    diff: ProposalDiff,
+    existingNames?: ReadonlyMap<string, string>,
+): HierarchySection[] {
     const rows = proposalRows(diff, existingNames);
     const names = nameLookup(diff);
-    const nameOf = (id: string) => names.get(id) ?? existingNames?.get(id) ?? id;
+    const nameOf = (id: string) =>
+        names.get(id) ?? existingNames?.get(id) ?? id;
     const opByIndex = new Map(diff.operations.map((op) => [op.index, op]));
     const parentOf = new Map<string, string>();
     for (const op of diff.operations) {
-        if (op.op === "create_node" && op.proposed) parentOf.set(op.node_id, op.proposed.parent_id ?? "");
+        if (op.op === "create_node" && op.proposed)
+            parentOf.set(op.node_id, op.proposed.parent_id ?? "");
     }
     // The created ancestor with no created parent: the root of the new subtree a created node sits in.
     const newRoot = (id: string): string => {
@@ -416,7 +522,11 @@ export function hierarchySections(diff: ProposalDiff, existingNames?: ReadonlyMa
     }
 
     const zones = new Map<string, HierarchySection>();
-    const sectionFor = (key: string, kind: HierarchySection["kind"], title: string) => {
+    const sectionFor = (
+        key: string,
+        kind: HierarchySection["kind"],
+        title: string,
+    ) => {
         let section = zones.get(key);
         if (!section) {
             section = { key, kind, title, items: [] };
@@ -424,14 +534,28 @@ export function hierarchySections(diff: ProposalDiff, existingNames?: ReadonlyMa
         }
         return section;
     };
-    const connections: HierarchySection = { key: "connections", kind: "connections", title: "Connections", items: [] };
-    const rules: HierarchySection = { key: "rules", kind: "rules", title: "Project rules", items: [] };
+    const connections: HierarchySection = {
+        key: "connections",
+        kind: "connections",
+        title: "Connections",
+        items: [],
+    };
+    const rules: HierarchySection = {
+        key: "rules",
+        kind: "rules",
+        title: "Project rules",
+        items: [],
+    };
     const label = (row: ReviewRow): string => {
         const rel = opByIndex.get(row.index)?.relationship;
         return rel?.label ? `${row.title} "${rel.label}"` : row.title;
     };
     const existingZone = (parentId: string | undefined) =>
-        sectionFor(`in:${parentId ?? ""}`, "existing-zone", parentId ? `In ${nameOf(parentId)}` : "At the top level");
+        sectionFor(
+            `in:${parentId ?? ""}`,
+            "existing-zone",
+            parentId ? `In ${nameOf(parentId)}` : "At the top level",
+        );
 
     for (const row of rows) {
         const op = opByIndex.get(row.index);
@@ -445,15 +569,29 @@ export function hierarchySections(diff: ProposalDiff, existingNames?: ReadonlyMa
             const rel = op.relationship;
             const from = rel ? newRoot(rel.from) : "";
             const to = rel ? newRoot(rel.to) : "";
-            const inside = rel && parentOf.has(rel.from) && parentOf.has(rel.to) && from === to && rootsWithChildren.has(from);
-            if (inside) sectionFor(`new:${from}`, "new-zone", `New zone: ${nameOf(from)}`).items.push(item);
+            const inside =
+                rel &&
+                parentOf.has(rel.from) &&
+                parentOf.has(rel.to) &&
+                from === to &&
+                rootsWithChildren.has(from);
+            if (inside)
+                sectionFor(
+                    `new:${from}`,
+                    "new-zone",
+                    `New zone: ${nameOf(from)}`,
+                ).items.push(item);
             else connections.items.push(item);
             continue;
         }
         if (op.op === "create_node") {
             const root = newRoot(op.node_id);
             if (rootsWithChildren.has(root)) {
-                sectionFor(`new:${root}`, "new-zone", `New zone: ${nameOf(root)}`).items.push(item);
+                sectionFor(
+                    `new:${root}`,
+                    "new-zone",
+                    `New zone: ${nameOf(root)}`,
+                ).items.push(item);
             } else {
                 existingZone(op.proposed?.parent_id).items.push(item);
             }

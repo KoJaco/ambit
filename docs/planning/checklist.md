@@ -157,6 +157,41 @@ Done. [Stage](stages/00-foundation/README.md).
 - [x] **08.4** `npx @kojaco/ambit` detects the platform, downloads the binary, and caches it.
 - [x] **08.5** Release gate: the shim verifies a checksum before it runs a downloaded binary.
 
+## Stage 22: honest checks
+
+- [x] **22.1** Tri-state `state` on check_done, run_verify, check_dependents, check_deliverables.
+- [x] **22.2** check_done evidence level and opt-in `run_verify`.
+- [x] **22.3** Committed work on trunk is not_configured.
+- [x] **22.4** Zero declared deliverables is never pass.
+- [x] **22.5** `verify-runnable` lint rule.
+- [x] **22.6** `startable` and `in_flight` on the build order.
+- [x] **22.7** Worktree deny-rule runbook note.
+
+## Stage 23: evidence ledger
+
+- [x] **23.1** Ledger store and schemas.
+- [x] **23.2** Completion gate with recorded human override.
+- [x] **23.3** MCP record and read tools; verify runs auto-recorded.
+- [x] **23.4** HTTP routes.
+- [x] **23.5** Brief lists open findings and decisions.
+
+## Stage 24: human inbox
+
+- [x] **24.1** Ids beside names (cards, sidebar, run plan) and a sidebar filter on id or name.
+- [x] **24.2** Inbox sheet with "blocking N nodes" (`blocks_count` on the build order).
+- [x] **24.3** Actions in place: resolve or waive finding, answer decision, clear gate, mark done with override reason, bulk mark ready nodes done.
+- [x] **24.4** Evidence section in the node inspector.
+- [ ] **24.5** Auto-accept rules for ledger-driven spec syncs (moves to stage 25 with sync debt).
+
+## Stage 25: sync debt, edges, CI
+
+- [x] **25.1** Text out of date with the design (`text_sync`, `text-stale` lint, brief, inbox).
+- [x] **25.2** Edge proofs from `check_dependents`.
+- [x] **25.3** Change notes and shared-manifest guidance in `check_done`.
+- [x] **25.4** `ambit ledger post|list` and CI runbook.
+- [x] **25.5** `get_node_round`.
+- [ ] **25.6** Second-project validation (needs a person).
+
 ## Explicitly not v1
 
 From [`spec-v1.md`](spec-v1.md) Section 12. These stay unchecked on purpose. Building one

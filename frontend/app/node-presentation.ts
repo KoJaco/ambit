@@ -72,20 +72,47 @@ const TYPE_COLOR_MAP: Record<string, ColorToken> = {
 };
 
 export const ICON_GROUPS: { label: string; ids: string[] }[] = [
-    { label: "Structure", ids: ["box", "hexagon", "layers", "component", "package"] },
+    {
+        label: "Structure",
+        ids: ["box", "hexagon", "layers", "component", "package"],
+    },
     { label: "Compute", ids: ["server", "cpu", "cloud", "globe", "workflow"] },
     { label: "Data", ids: ["database", "hard-drive", "archive", "table"] },
-    { label: "Documents", ids: ["file-text", "scroll-text", "book-open", "sticky-note"] },
+    {
+        label: "Documents",
+        ids: ["file-text", "scroll-text", "book-open", "sticky-note"],
+    },
     { label: "Access", ids: ["users", "shield", "lock"] },
-    { label: "Flow", ids: ["git-branch", "share-2", "network", "cable", "zap", "clock"] },
-    { label: "Clients", ids: ["smartphone", "monitor", "terminal", "code", "bot"] },
-    { label: "Services", ids: ["key-round", "mail", "bell", "message-square", "credit-card", "search", "settings", "folder"] },
+    {
+        label: "Flow",
+        ids: ["git-branch", "share-2", "network", "cable", "zap", "clock"],
+    },
+    {
+        label: "Clients",
+        ids: ["smartphone", "monitor", "terminal", "code", "bot"],
+    },
+    {
+        label: "Services",
+        ids: [
+            "key-round",
+            "mail",
+            "bell",
+            "message-square",
+            "credit-card",
+            "search",
+            "settings",
+            "folder",
+        ],
+    },
 ];
 
 // Human labels from GET /icons, keyed by icon id.
-export function iconLabelMap(icons: { id: string; label: string }[] | undefined): Record<string, string> {
+export function iconLabelMap(
+    icons: { id: string; label: string }[] | undefined,
+): Record<string, string> {
     const labels: Record<string, string> = {};
-    for (const icon of icons ?? []) if (icon.label.trim() !== "") labels[icon.id] = icon.label;
+    for (const icon of icons ?? [])
+        if (icon.label.trim() !== "") labels[icon.id] = icon.label;
     return labels;
 }
 
@@ -142,8 +169,14 @@ export function defaultColorForType(type: string): ColorToken {
     return TYPE_COLOR_MAP[key] ?? "neutral";
 }
 
-export function resolveNodeColor(type: string, storedColor?: string): ColorToken {
-    if (storedColor && (COLOR_TOKENS as readonly string[]).includes(storedColor)) {
+export function resolveNodeColor(
+    type: string,
+    storedColor?: string,
+): ColorToken {
+    if (
+        storedColor &&
+        (COLOR_TOKENS as readonly string[]).includes(storedColor)
+    ) {
         return storedColor as ColorToken;
     }
     return defaultColorForType(type);
@@ -156,12 +189,17 @@ export function resolveIconComponent(iconId?: string): LucideIcon {
     return Circle;
 }
 
-export function nodeGlyphClass(token: ColorToken, size: "md" | "lg" = "md"): string {
-    return size === "lg" ? `node-glyph node-glyph-lg node-glyph-${token}` : `node-glyph node-glyph-${token}`;
+export function nodeGlyphClass(
+    token: ColorToken,
+    size: "md" | "lg" = "md",
+): string {
+    return size === "lg"
+        ? `node-glyph node-glyph-lg node-glyph-${token}`
+        : `node-glyph node-glyph-${token}`;
 }
 
 export function nodeDotClass(token: ColorToken): string {
-    return `node-dot node-dot-${token}`;
+    return `node-dot node-dot-${token} mt-1`;
 }
 
 export function nodeSwatchClass(token: ColorToken): string {

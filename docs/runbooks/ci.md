@@ -27,3 +27,28 @@ can be cleaned up in a dedicated change, after which it can become a required ch
 The repo uses npm with a single `package-lock.json` (in `frontend/`). Do not add other
 lockfiles. The published shim is zero-dependency CommonJS, so `npx`, `pnpm dlx`, `yarn dlx`
 and `bunx` all run it.
+
+## Posting verify results to the ledger (your app's CI, not ambit's)
+
+A project that uses ambit can have its own CI record verify runs as evidence, so a reviewer or
+the done gate sees what ran, on which commit, with what result:
+
+```yaml
+- name: Run and record the node's checks
+  run: |
+    set +e
+    go test ./internal/billing/... ; r=$?
+    result=passed; [ $r -ne 0 ] && result=failed
+    ambit ledger post --kind verify_run --node billing --command "go test ./internal/billing/..." \
+      --result $result --commit "$GITHUB_SHA" --by ci
+    exit $r
+- name: Commit the ledger records
+  run: git add .arch/ledger && git commit -m "ledger: CI verify run" && git push
+```
+
+`ambit ledger post` only appends a new file under `.arch/ledger/` (one file per record, so
+parallel jobs do not conflict). The command string must equal the node's `verify` entry for the
+done gate to count it. CI can post `verify_run`, `finding` and `review` records; it cannot post
+overrides. The local HTTP API refuses `verify_run`, so this CLI is the only way to record a run
+that ambit did not execute itself. Treat who may push to `.arch/ledger/` like any other commit
+right: the ledger is evidence for a person to read, not a security boundary.

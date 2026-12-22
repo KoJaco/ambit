@@ -75,8 +75,8 @@ func getEvents(h *hub) http.HandlerFunc {
 				wrote := false
 				if n.ModelChanged {
 					if err := writeSSE(w, "model-changed", map[string]any{
-						"node_ids":          nodeIDStrings(n.NodeIDs),
-						"relationship_ids":  relIDStrings(n.RelationshipIDs),
+						"node_ids":         nodeIDStrings(n.NodeIDs),
+						"relationship_ids": relIDStrings(n.RelationshipIDs),
 					}); err != nil {
 						return
 					}

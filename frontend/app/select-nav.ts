@@ -1,4 +1,4 @@
-export type SelectOption = { value: string; label: string; disabled?: boolean };
+export type SelectOption = { value: string; label: string; disabled?: boolean; icon?: import("react").ReactNode };
 
 /** Next enabled index from `from` in direction `step`, clamped (no wrap). -1 when none enabled. */
 export function moveActive(options: SelectOption[], from: number, step: 1 | -1): number {

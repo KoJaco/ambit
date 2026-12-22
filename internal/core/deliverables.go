@@ -31,8 +31,10 @@ type DeliverableItem struct {
 
 // DeliverablesReport is CheckDeliverables' result.
 type DeliverablesReport struct {
-	NodeID   NodeID            `json:"node_id"`
-	Pass     bool              `json:"pass"`
+	NodeID NodeID `json:"node_id"`
+	Pass   bool   `json:"pass"`
+	// State is pass, fail, or not_configured (no deliverables declared: nothing was checked).
+	State    string            `json:"state"`
 	Declared int               `json:"declared"`
 	Items    []DeliverableItem `json:"items"`
 	Problems []string          `json:"problems"`
@@ -77,7 +79,16 @@ func checkDeliverablePaths(dir string, id NodeID, paths []string) DeliverablesRe
 		}
 		rep.Items = append(rep.Items, item)
 	}
-	rep.Pass = len(rep.Problems) == 0
+	switch {
+	case len(rep.Problems) > 0:
+		rep.State = CheckFail
+	case len(paths) == 0:
+		rep.State = CheckNotConfigured
+		rep.Problems = append(rep.Problems, "the node declares no deliverables, so nothing was checked")
+	default:
+		rep.State = CheckPass
+	}
+	rep.Pass = rep.State == CheckPass
 	return rep
 }
 

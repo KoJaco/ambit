@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BuildItem, BuildOrder } from "./api";
-import { chipDescription, earlierWavesNote, groupGates, readyPills, summaryText, waveColumns, withGateCleared } from "./run-plan";
+import { chipDescription, earlierWavesNote, groupGates, defaultWave, waveColumns, waveSummary, withGateCleared } from "./run-plan";
 
 const item = (id: string, wave: number, extra: Partial<BuildItem> = {}): BuildItem => ({
     id,
@@ -29,9 +29,22 @@ const order: BuildOrder = {
     parallel_set: ["a"],
 };
 
-describe("summaryText", () => {
-    it("reports ready and parallel counts", () => expect(summaryText(order)).toBe("Ready now: 1, up to 2 agents in parallel"));
-    it("handles nothing ready", () => expect(summaryText({ ready_now: [], max_parallel: 0 })).toBe("Ready now: 0"));
+describe("waveSummary", () => {
+    const plan = { startable: ["a", "b", "d"], in_flight: ["c"], parallel_set: ["a", "c", "d"] };
+    it("counts the whole plan", () => expect(waveSummary(plan)).toBe("3 can start now, 1 in progress. Up to 3 agents in parallel."));
+    it("counts only the given wave", () => expect(waveSummary(plan, [item("a", 0), item("b", 0)])).toBe("2 can start now, 0 in progress. Up to 1 agent in parallel."));
+    it("says when nothing is ready", () => expect(waveSummary(plan, [item("z", 0)])).toBe("Nothing ready to start or in progress."));
+    it("copes with a server that omits the lists", () => expect(waveSummary({ parallel_set: [] })).toBe("Nothing ready to start or in progress."));
+});
+
+describe("defaultWave", () => {
+    it("is the first wave with unfinished work", () => {
+        expect(defaultWave(waveColumns({ order: [item("a", 0, { done: true }), item("b", 1), item("c", 2)] }))).toBe(1);
+    });
+    it("is the last wave when all are done, and null with none", () => {
+        expect(defaultWave(waveColumns({ order: [item("a", 0, { done: true }), item("b", 1, { done: true })] }))).toBe(1);
+        expect(defaultWave([])).toBeNull();
+    });
 });
 
 describe("waveColumns", () => {
@@ -68,7 +81,7 @@ describe("withGateCleared", () => {
 
 describe("chipDescription", () => {
     it("includes class and blockers", () => {
-        expect(chipDescription(order.order[1], (id) => id.toUpperCase())).toBe("B, Blocked, blocked by A");
+        expect(chipDescription(order.order[1], (id) => id.toUpperCase())).toBe("B, id b, Blocked, blocked by A");
     });
 });
 
@@ -79,20 +92,5 @@ describe("earlierWavesNote", () => {
     it("is empty when wave 1 is listed or there are no waves", () => {
         expect(earlierWavesNote([{ wave: 0 }, { wave: 1 }])).toBe("");
         expect(earlierWavesNote([])).toBe("");
-    });
-});
-
-describe("readyPills", () => {
-    const plan = {
-        order: [item("a", 0), item("b", 0, { class: "needs-human" }), item("c", 0)],
-        ready_now: ["a", "b", "c", "x"],
-        parallel_set: ["a"],
-    };
-    it("labels each pill with its class and marks only the parallel set", () => {
-        const pills = readyPills(plan);
-        expect(pills.map((p) => p.classText)).toEqual(["Agent", "Needs you", "Agent", ""]);
-        expect(pills.map((p) => p.inParallelSet)).toEqual([true, false, false, false]);
-        expect(pills[1].class).toBe("needs-human");
-        expect(pills[3].name).toBe("x");
     });
 });

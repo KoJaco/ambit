@@ -31,6 +31,9 @@ func (e *toolEnv) handleRunVerify(ctx context.Context, _ *sdkmcp.CallToolRequest
 	if err != nil {
 		return nil, core.VerifyReport{}, err
 	}
+	if _, rerr := e.idx.RecordVerifyRun(rep, e.originID()); rerr != nil {
+		rep.Warnings = append(rep.Warnings, "could not record the run in the ledger: "+rerr.Error())
+	}
 	return nil, rep, nil
 }
 
@@ -38,6 +41,15 @@ func (e *toolEnv) handleCheckDependents(ctx context.Context, _ *sdkmcp.CallToolR
 	rep, err := core.CheckDependents(ctx, e.idx, core.VerifyOptions{Root: e.dir, FilesDir: in.Worktree, NodeID: core.NodeID(in.NodeID), TimeoutS: in.TimeoutS})
 	if err != nil {
 		return nil, core.DependentsReport{}, err
+	}
+	for _, d := range rep.Dependents {
+		if _, rerr := e.idx.RecordVerifyRun(d.Report, e.originID()); rerr != nil {
+			rep.Warnings = append(rep.Warnings, "could not record the run of "+string(d.NodeID)+" in the ledger: "+rerr.Error())
+		}
+		// The proof belongs to the edge: the dependent's commands ran against this node.
+		if _, rerr := e.idx.RecordEdgeProof(core.NodeID(in.NodeID), d.NodeID, d.Report, e.originID()); rerr != nil {
+			rep.Warnings = append(rep.Warnings, "could not record the edge proof for "+string(d.NodeID)+": "+rerr.Error())
+		}
 	}
 	return nil, rep, nil
 }

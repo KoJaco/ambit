@@ -1,18 +1,19 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { Link } from "react-router";
 import clsx from "clsx";
-import { LayersIcon, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { history } from "../history";
 import { createNode as postNode, deleteNode, getLevel, getParts, getRelationshipLevel, putParts, type ScopeInfo, type SchemaColumn, type Summary } from "../api";
 import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
 import { Collapsible } from "./collapsible";
-import { groupNodesByType } from "../node-groups";
+import { filterByIdOrName, groupNodesByType } from "../node-groups";
 import { nodeGlyphClass, resolveIconComponent, resolveNodeColor } from "../node-presentation";
 import { PartsPanel } from "./parts-panel";
 import { partSelection } from "../part-selection";
 import { filterRoots } from "../parts-scope";
-import { focusAfterScopeSwitch, nextTab, showEnablePartsAction, type SidebarTab } from "../sidebar-tabs";
+import { nextTab, type SidebarTab } from "../sidebar-tabs";
+import { SCOPE_CHANGED_EVENT } from "../scope-event";
 import { Tooltip } from "./tooltip";
 import styles from "./Sidebar.module.css";
 
@@ -49,7 +50,7 @@ export function Sidebar({
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<SidebarTab>("nodes");
     const [scopeInfo, setScopeInfo] = useState<ScopeInfo | null>(null);
-    const [scopeBusy, setScopeBusy] = useState(false);
+    const [scopeVersion, setScopeVersion] = useState(0);
     const nodesTabRef = useRef<HTMLButtonElement>(null);
     const partsTabRef = useRef<HTMLButtonElement>(null);
     const selection = useSyncExternalStore(partSelection.subscribe, partSelection.get, partSelection.getServerSnapshot);
@@ -67,47 +68,20 @@ export function Sidebar({
                 // Older servers have no /parts; behave as a whole model.
             });
         return () => ac.abort();
-    }, [refreshKey]);
+    }, [refreshKey, scopeVersion]);
 
-    // The Parts tab disappears with whole scope; fall back to Nodes.
     useEffect(() => {
-        if (!partial && tab === "parts") setTab("nodes");
-    }, [partial, tab]);
-
-    // Leaving partial scope removes the Parts tab and the button that was just pressed; keep focus
-    // on something real instead of dropping it to the page.
-    const wasPartial = useRef(partial);
-    useEffect(() => {
-        const before = wasPartial.current;
-        wasPartial.current = partial;
-        if (!before || partial) return;
-        const timer = window.setTimeout(() => {
-            const lost = !document.activeElement || document.activeElement === document.body;
-            if (focusAfterScopeSwitch(before, partial, lost) === "new-node") newButtonRef.current?.focus();
-        }, 0);
-        return () => window.clearTimeout(timer);
-    }, [partial]);
+        const bump = () => setScopeVersion((n) => n + 1);
+        window.addEventListener(SCOPE_CHANGED_EVENT, bump);
+        return () => window.removeEventListener(SCOPE_CHANGED_EVENT, bump);
+    }, []);
 
     function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        const next = nextTab(tab, event.key, partial ? ["nodes", "parts"] : ["nodes"]);
+        const next = nextTab<SidebarTab>(tab, event.key, ["nodes", "parts"]);
         if (next === null) return;
         event.preventDefault();
         setTab(next);
         (next === "nodes" ? nodesTabRef : partsTabRef).current?.focus();
-    }
-
-    async function enablePartialScope() {
-        setScopeBusy(true);
-        try {
-            const info = await putParts({ scope: "partial" });
-            setScopeInfo(info);
-            partSelection.sync(info.parts, true);
-            setTab("parts");
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "could not change the scope");
-        } finally {
-            setScopeBusy(false);
-        }
     }
 
     useEffect(() => {
@@ -235,7 +209,7 @@ export function Sidebar({
                     {collapsed ? <PanelLeftOpen className="size-4" aria-hidden /> : <PanelLeftClose className="size-4" aria-hidden />}
                 </button>
             </Tooltip>
-            {collapsed ? null : partial ? (
+            {collapsed ? null : (
                 <div role="tablist" aria-label="Sidebar view" className="flex shrink-0 gap-1 px-3 pt-3 pr-12">
                     {(["nodes", "parts"] as const).map((id) => (
                         <button
@@ -259,21 +233,27 @@ export function Sidebar({
                         </button>
                     ))}
                 </div>
-            ) : null}
-            {collapsed ? null : tab === "parts" && partial && scopeInfo ? (
+            )}
+            {collapsed ? null : tab === "parts" ? (
                 <div
                     role="tabpanel"
                     id={`${creatorId}-panel-parts`}
                     aria-labelledby={`${creatorId}-tab-parts`}
                     className="flex min-h-0 flex-1 flex-col text-sm"
                 >
-                    <PartsPanel info={scopeInfo} roots={roots} selectedId={selection.id} onInfo={setScopeInfo} />
+                    {partial && scopeInfo ? (
+                        <PartsPanel info={scopeInfo} roots={roots} selectedId={selection.id} onInfo={setScopeInfo} />
+                    ) : (
+                        <p className="px-3 pt-3 pb-4 text-xs text-muted-foreground">
+                            This model covers the whole repository. To work on parts of it, change the model scope in Method.
+                        </p>
+                    )}
                 </div>
             ) : (
                 <div
-                    role={partial ? "tabpanel" : undefined}
-                    id={partial ? `${creatorId}-panel-nodes` : undefined}
-                    aria-labelledby={partial ? `${creatorId}-tab-nodes` : undefined}
+                    role="tabpanel"
+                    id={`${creatorId}-panel-nodes`}
+                    aria-labelledby={`${creatorId}-tab-nodes`}
                     className={clsx("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-3 pb-4 text-sm", styles.sidebarScroll)}
                 >
                     <section>
@@ -293,7 +273,7 @@ export function Sidebar({
                 </div>
             )}
             {collapsed || tab === "parts" ? null : (
-                <div className="shrink-0 border-t border-border bg-muted px-3 py-2.5">
+                <div className="shrink-0 border-t border-border px-3 py-2.5">
                     <Collapsible open={creating} id={creatorId}>
                         <form
                             className="flex flex-col gap-2 pb-2.5"
@@ -311,14 +291,14 @@ export function Sidebar({
                             <input
                                 ref={nameRef}
                                 aria-label="Name"
-                                className="w-full rounded-[10px] border border-transparent bg-card px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                                className="w-full rounded-[10px] border border-transparent bg-accent px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                                 placeholder="Name"
                                 value={name}
                                 onChange={(event) => setName(event.target.value)}
                             />
                             <input
                                 aria-label="Type"
-                                className="w-full rounded-[10px] border border-transparent bg-card px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                                className="w-full rounded-[10px] border border-transparent bg-accent px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                                 placeholder="Type"
                                 value={type}
                                 onChange={(event) => setType(event.target.value)}
@@ -369,29 +349,29 @@ export function Sidebar({
                         <Plus className="size-4" aria-hidden />
                         New node
                     </button>
-                    {showEnablePartsAction(tab, scopeInfo?.scope ?? null) ? (
-                        <div className="mt-1.5">
-                            <button
-                                type="button"
-                                disabled={scopeBusy}
-                                className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
-                                onClick={() => void enablePartialScope()}
-                            >
-                                <LayersIcon className="size-4" aria-hidden />
-                                Work on parts of the model
-                            </button>
-                        </div>
-                    ) : null}
                 </div>
             )}
         </aside>
     );
 }
 
-function NodeLinks({ items, currentId }: { items: Summary[]; currentId?: string }) {
-    if (items.length === 0) return <p className="text-xs text-foreground/50">None</p>;
+function NodeLinks({ items: all, currentId }: { items: Summary[]; currentId?: string }) {
+    const [query, setQuery] = useState("");
+    if (all.length === 0) return <p className="text-xs text-foreground/50">None</p>;
+    const items = filterByIdOrName(all, query);
     return (
         <div className="flex flex-col gap-3">
+            {all.length > 6 ? (
+                <input
+                    type="search"
+                    aria-label="Filter nodes by name or id"
+                    placeholder="Filter by name or id"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="min-h-8 w-full rounded-[10px] border border-border bg-background px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                />
+            ) : null}
+            {items.length === 0 ? <p className="text-xs text-foreground/50">No match</p> : null}
             {groupNodesByType(items).map((group) => (
                 <div key={group.type} role="group" aria-label={group.label}>
                     <h3 className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -419,6 +399,7 @@ function NodeLinks({ items, currentId }: { items: Summary[]; currentId?: string 
                                             <Icon className="size-3.5" strokeWidth={2} />
                                         </span>
                                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{item.id}</span>
                                     </Link>
                                 </li>
                             );

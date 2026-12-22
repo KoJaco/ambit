@@ -27,3 +27,10 @@ export function groupNodesByType<T extends TypedItem>(items: readonly T[]): Type
             items: list.slice().sort((a, b) => byText(a.name, b.name)),
         }));
 }
+
+// Keeps items whose name or id contains the query (case-insensitive). An empty query keeps all.
+export function filterByIdOrName<T extends { id: string; name: string }>(items: T[], query: string): T[] {
+    const q = query.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter((i) => i.id.toLowerCase().includes(q) || i.name.toLowerCase().includes(q));
+}

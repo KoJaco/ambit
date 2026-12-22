@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { PlusIcon, XIcon } from "lucide-react";
+import { PlusIcon, XIcon, CircleDashedIcon, EyeIcon, EyeOffIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { BuildOrder, NodeContract, NodeReview, NodeRisk } from "../api";
 import { REVIEW_OPTIONS, RISK_OPTIONS, VERIFY_ITEM_MAX, VERIFY_MAX_ITEMS, verifyProblems } from "../node-review";
@@ -26,6 +26,12 @@ const iconButtonClass =
 // Shown only near or over the limit, and in words, so it is never colour-only. The visible count
 // is not live (it would announce on every keystroke); a separate hidden polite region changes
 // only when the state crosses into "near" or "over".
+const addClass =
+    "inline-flex min-h-7 w-fit items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-medium hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50";
+// An empty list: the add button is the whole surface.
+const emptyAddClass =
+    "flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-border text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 export function Counter({ id, length, max }: { id: string; length: number; max: number }) {
     const state = counterState(length, max);
     const announcement = state.over ? "Over the limit" : state.near ? "Near the limit" : "";
@@ -123,7 +129,6 @@ export function ContractFields({
                 return (
                     <fieldset key={key} className="flex min-w-0 flex-col gap-1.5">
                         <legend className={clsx(labelClass, "mb-1.5")}>{label}</legend>
-                        {items.length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : null}
                         {listProblems.list ? (
                             <p role="alert" className="text-xs text-destructive">
                                 {listProblems.list}
@@ -164,7 +169,7 @@ export function ContractFields({
                         <button
                             type="button"
                             disabled={items.length >= LIST_MAX_ITEMS}
-                            className="inline-flex min-h-7 w-fit items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-medium hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                            className={items.length === 0 ? emptyAddClass : addClass}
                             onClick={() => onChange({ ...contract, [key]: [...items, ""] })}
                         >
                             <PlusIcon className="size-3.5" aria-hidden />
@@ -312,6 +317,16 @@ export function BuildBadges({
     );
 }
 
+function RiskIcon({ value }: { value: string }) {
+    const Icon = value === "low" ? SignalLowIcon : value === "medium" ? SignalMediumIcon : value === "high" ? SignalHighIcon : CircleDashedIcon;
+    return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+}
+
+function ReviewIcon({ value }: { value: string }) {
+    const Icon = value === "required" ? EyeIcon : value === "none" ? EyeOffIcon : CircleDashedIcon;
+    return <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+}
+
 export function ReviewFields({
     risk,
     review,
@@ -354,7 +369,7 @@ export function ReviewFields({
                     id={`${uid}-risk`}
                     value={current.risk}
                     onChange={(next) => onChange({ ...current, risk: next as NodeRisk })}
-                    options={RISK_OPTIONS}
+                    options={RISK_OPTIONS.map((o) => ({ ...o, icon: <RiskIcon value={o.value} /> }))}
                 />
             </div>
             <div className="flex flex-col gap-1.5">
@@ -365,12 +380,11 @@ export function ReviewFields({
                     id={`${uid}-review`}
                     value={current.review}
                     onChange={(next) => onChange({ ...current, review: next as NodeReview })}
-                    options={REVIEW_OPTIONS}
+                    options={REVIEW_OPTIONS.map((o) => ({ ...o, icon: <ReviewIcon value={o.value} /> }))}
                 />
             </div>
             <fieldset className="flex min-w-0 flex-col gap-1.5">
                 <legend className={clsx(labelClass, "mb-1.5")}>Verify commands</legend>
-                {items.length === 0 ? <p className="text-xs text-muted-foreground">None yet.</p> : null}
                 {problems.list ? (
                     <p role="alert" className="text-xs text-destructive">
                         {problems.list}
@@ -414,7 +428,7 @@ export function ReviewFields({
                     type="button"
                     ref={addRef}
                     disabled={items.length >= VERIFY_MAX_ITEMS}
-                    className="inline-flex min-h-7 w-fit items-center gap-1 rounded-full bg-accent px-3 py-1 text-xs font-medium hover:bg-accent/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                    className={items.length === 0 ? emptyAddClass : addClass}
                     onClick={() => {
                         rowKeys.current = [...rowKeys.current, keyCounter.current++];
                         pendingFocus.current = items.length;

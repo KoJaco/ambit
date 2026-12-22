@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestSummary, entryViews, opText, ruleLabel, ruleRows, shortProposalId } from "./audit-digest";
+import { digestSummary, addMarker, entryMarker, entryViews, opText, parseMarkers, ruleLabel, shortProposalId, splitSeen, totals } from "./audit-digest";
 import { autoAcceptCanToggle, autoAcceptHint, autoAcceptStatus } from "./auto-accept";
 
 describe("audit digest", () => {
@@ -8,12 +8,6 @@ describe("audit digest", () => {
         expect(shortProposalId("abc")).toBe("abc");
         expect(digestSummary({ proposals: 1, ops: 1 })).toBe("1 proposal accepted automatically, 1 change.");
         expect(digestSummary({ proposals: 2, ops: 5 })).toBe("2 proposals accepted automatically, 5 changes.");
-    });
-    it("sorts rules by count then name without mutating", () => {
-        const input = [{ rule: "b", count: 1 }, { rule: "a", count: 1 }, { rule: "c", count: 3 }];
-        expect(ruleRows(input).map((r) => r.rule)).toEqual(["c", "a", "b"]);
-        expect(input[0].rule).toBe("b");
-        expect(ruleRows(undefined)).toEqual([]);
     });
     it("builds entry views newest first", () => {
         const now = new Date("2026-03-10T12:00:00Z");
@@ -49,5 +43,36 @@ describe("auto-accept copy", () => {
         expect(autoAcceptStatus({ ...base, stage: "build", effective: true })).toBe("Active");
         expect(autoAcceptHint(base)).toContain("design");
         expect(autoAcceptHint({ ...base, stage: "build" })).toBe("");
+    });
+});
+
+describe("seen auto-accepts", () => {
+    const op = { index: 0, op: "update_node", node: "api", rule: "spec-text", diff_summary: "" };
+    const entry = (id: string) => ({ ts: `2026-03-10T09:00:0${id}Z`, proposal_id: id, actor: "architect-agent" as const, ops: [op] });
+    const log = [entry("1"), entry("2"), entry("3")];
+
+    it("everything is unseen without a marker, or with another project's", () => {
+        expect(splitSeen(log, []).unseen).toHaveLength(3);
+        expect(splitSeen(log, ["other@2030-01-01T00:00:00Z"]).unseen).toHaveLength(3);
+    });
+    it("splits after the newest seen entry", () => {
+        const { seen, unseen } = splitSeen(log, [entryMarker(log[0]), entryMarker(log[1])]);
+        expect(seen.map((e) => e.proposal_id)).toEqual(["1", "2"]);
+        expect(unseen.map((e) => e.proposal_id)).toEqual(["3"]);
+    });
+    it("keeps a bounded, de-duplicated marker list", () => {
+        expect(addMarker(["a", "b"], "a")).toEqual(["b", "a"]);
+        const many = Array.from({ length: 60 }, (_, i) => String(i)).reduce(addMarker, [] as string[]);
+        expect(many).toHaveLength(50);
+        expect(many.at(-1)).toBe("59");
+    });
+    it("ignores bad stored values", () => {
+        expect(parseMarkers(null)).toEqual([]);
+        expect(parseMarkers("nope")).toEqual([]);
+        expect(parseMarkers('{"a":1}')).toEqual([]);
+        expect(parseMarkers('["x",2]')).toEqual(["x"]);
+    });
+    it("totals proposals and changes", () => {
+        expect(totals(log)).toEqual({ proposals: 3, ops: 3 });
     });
 });
