@@ -45,7 +45,7 @@ import {
     type DependsOption,
 } from "../node-contract";
 import { BuildBadges, ContractFields, DependsPicker, ReviewFields } from "./node-contract-fields";
-import { comparable, resolveSaveErrorTarget, reviewSummary, toPatch, validateVerify } from "../node-review";
+import { comparable, derivedReleasesOn, resolveSaveErrorTarget, reviewSummary, toPatch, validateVerify } from "../node-review";
 
 const STATUSES = ["draft", "specified", "assigned", "in_progress", "needs_review", "done", "blocked"] as const;
 
@@ -397,6 +397,9 @@ export default function NodeInspector({
                                 value={node.name}
                                 onChange={(event) => setNode({ ...node, name: event.target.value })}
                             />
+                            <p className="text-xs text-muted-foreground">
+                                Node id <code className="font-mono">{node.id}</code>
+                            </p>
                             <input
                                 aria-label="Type"
                                 className={clsx(inputClass, "text-xs text-muted-foreground")}
@@ -502,6 +505,9 @@ export default function NodeInspector({
                                 risk={node.risk}
                                 review={node.review}
                                 verify={node.verify}
+                                releasesOn={node.releases_on}
+                                releasesDefault={derivedReleasesOn(node)}
+                                onReleasesOn={(next) => setNode({ ...node, releases_on: next === "" ? undefined : next })}
                                 onChange={(next) => setNode({ ...node, ...next })}
                                 serverError={errorTarget === "review" ? error : null}
                             />

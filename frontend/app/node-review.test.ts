@@ -82,3 +82,22 @@ describe("toPatch review fields", () => {
         expect(comparable({ ...base, verify: [""] } as NodeDetail)).toEqual(comparable(base));
     });
 });
+
+describe("releases_on", () => {
+    it("derives the default like the server", async () => {
+        const { derivedReleasesOn } = await import("./node-review");
+        expect(derivedReleasesOn({})).toBe("merged");
+        expect(derivedReleasesOn({ risk: "high" })).toBe("accepted");
+        expect(derivedReleasesOn({ review: "required" })).toBe("accepted");
+        expect(derivedReleasesOn({ protected: true })).toBe("accepted");
+        expect(derivedReleasesOn({ human_gates: [{}] })).toBe("accepted");
+        expect(derivedReleasesOn({ risk: "low" })).toBe("merged");
+    });
+    it("sends releases_on only when it changed, and an empty string clears it", async () => {
+        const { toPatch } = await import("./node-review");
+        const base = { id: "a", name: "A", type: "service", status: "planned", implementation: [], scope: [], protected: false, markdown: "" };
+        expect(toPatch({ ...base, releases_on: "merged" }, false, base).releases_on).toBe("merged");
+        expect(toPatch(base, false, { ...base, releases_on: "merged" }).releases_on).toBe("");
+        expect(toPatch(base, false, base).releases_on).toBeUndefined();
+    });
+});

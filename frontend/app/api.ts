@@ -273,7 +273,7 @@ export type NodePlanFields = {
     /** Tools and environment variable names the node's verify commands need. */
     requires?: { tools?: string[]; env?: string[] };
     /** When this node frees the nodes that depend on it; empty uses the default derived from risk. */
-    releases_on?: "merged" | "accepted";
+    releases_on?: "merged" | "accepted" | "";
 };
 
 export type NodePatch = NodePlanFields & {
@@ -978,6 +978,8 @@ export function deletePart(id: string): Promise<ScopeInfo> {
 // Architect auto-accept policy and audit log (decision 0017).
 export type ProposalPolicyInfo = {
     auto_accept: boolean;
+    /** done_policy.architect_may_mark_done; read-only here, set with `ambit config done-policy`. */
+    architect_may_mark_done?: boolean;
     stage: string;
     // True only when auto_accept is on and the stage is "build".
     effective: boolean;

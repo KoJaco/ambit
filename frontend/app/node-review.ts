@@ -11,13 +11,25 @@ export const RISK_OPTIONS: { value: NodeRisk; label: string }[] = [
     { value: "high", label: "High" },
 ];
 
+export const RELEASES_OPTIONS: { value: "" | "merged" | "accepted"; label: string }[] = [
+    { value: "", label: "Default (from risk and review)" },
+    { value: "merged", label: "When merged" },
+    { value: "accepted", label: "When accepted (done)" },
+];
+
+// What the server derives when releases_on is unset: nodes that need a human look release
+// when accepted, the rest when merged. Mirrors the server's rule for the help text only.
+export function derivedReleasesOn(node: { risk?: NodeRisk; review?: NodeReview; protected?: boolean; human_gates?: unknown[] }): "merged" | "accepted" {
+    return node.risk === "high" || node.protected || (node.human_gates?.length ?? 0) > 0 || node.review === "required" ? "accepted" : "merged";
+}
+
 export const REVIEW_OPTIONS: { value: NodeReview; label: string }[] = [
     { value: "", label: "Default" },
     { value: "none", label: "Not required" },
     { value: "required", label: "Required" },
 ];
 
-type ReviewFields = { risk?: NodeRisk; review?: NodeReview; verify?: string[] };
+type ReviewFields = { risk?: NodeRisk; review?: NodeReview; verify?: string[]; releases_on?: "merged" | "accepted" | "" };
 
 // Blank rows are dropped and commands trimmed, as on save.
 export function normalizeVerify(verify: string[] | undefined): string[] {
@@ -56,6 +68,7 @@ export function reviewChanged(a: ReviewFields | null | undefined, b: ReviewField
     return (
         (a?.risk ?? "") !== (b?.risk ?? "") ||
         (a?.review ?? "") !== (b?.review ?? "") ||
+        (a?.releases_on ?? "") !== (b?.releases_on ?? "") ||
         JSON.stringify(normalizeVerify(a?.verify)) !== JSON.stringify(normalizeVerify(b?.verify))
     );
 }
@@ -80,6 +93,7 @@ export function comparable(node: NodeDetail | null): unknown {
             contract: normalizeContract(node.contract),
             risk: node.risk ?? "",
             review: node.review ?? "",
+            releases_on: node.releases_on ?? "",
             verify: normalizeVerify(node.verify),
         }
     );
@@ -122,6 +136,8 @@ export function toPatch(node: NodeDetail, presentation: boolean, compare?: NodeD
     if (sendRisk) patch.risk = node.risk ?? "";
     if (sendReview) patch.review = node.review ?? "";
     if (sendVerify) patch.verify = verify;
+    const sendReleases = only ? only.releases_on !== undefined : !!compare && (node.releases_on ?? "") !== (compare.releases_on ?? "");
+    if (sendReleases) patch.releases_on = node.releases_on ?? "";
     if (presentation) {
         patch.icon = node.icon ?? "";
         patch.color = node.color ?? "";

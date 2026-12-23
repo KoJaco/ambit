@@ -25,6 +25,7 @@ import {
     ScanSearchIcon,
     UndoIcon,
     InboxIcon,
+    SearchIcon,
 } from "lucide-react";
 import { StructurePanel } from "./structure-panel";
 import { ShortcutsDialog } from "./shortcuts-dialog";
@@ -34,6 +35,7 @@ import { MethodSheet } from "./method-sheet";
 import { ModelCheckSheet } from "./model-check-sheet";
 import { RunPlanSheet } from "./run-plan-sheet";
 import { InboxSheet } from "./inbox-sheet";
+import { NodeSearchSheet } from "./node-search-sheet";
 import { useInboxCount } from "../hooks/use-inbox-count";
 import { StageControl } from "./stage-control";
 import { groupButtonLabel } from "../canvas-structure";
@@ -59,7 +61,8 @@ type Panel =
     | "method"
     | "check"
     | "plan"
-    | "inbox";
+    | "inbox"
+    | "search";
 
 type ControlButtonConfig = {
     tool: ControlBarTool;
@@ -258,6 +261,7 @@ export function ControlBar({
     const checkButtonRef = useRef<HTMLButtonElement>(null);
     const planButtonRef = useRef<HTMLButtonElement>(null);
     const inboxButtonRef = useRef<HTMLButtonElement>(null);
+    const searchButtonRef = useRef<HTMLButtonElement>(null);
     const groupButtonRef = useRef<HTMLButtonElement>(null);
     const toolbarRef = useRef<HTMLDivElement>(null);
     const prevMode = useRef(mode);
@@ -494,6 +498,15 @@ export function ControlBar({
                     >
                         <RouteIcon className="h-4 w-4" />
                     </BarButton>
+                    <BarButton
+                        label="Find a node"
+                        tooltip="Find a node by name or id"
+                        buttonRef={searchButtonRef}
+                        haspopup="dialog"
+                        onClick={() => openPanel("search", searchButtonRef.current)}
+                    >
+                        <SearchIcon className="h-4 w-4" />
+                    </BarButton>
                     <span className="relative inline-flex">
                         <BarButton
                             label={
@@ -594,6 +607,7 @@ export function ControlBar({
                     version={externalVersion}
                 />
             ) : null}
+            {panel === "search" ? <NodeSearchSheet onClose={() => setPanel(null)} returnFocusRef={lastPanelOpener} /> : null}
             {panel === "inbox" ? (
                 <InboxSheet
                     onClose={() => {
