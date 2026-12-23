@@ -1,4 +1,4 @@
-import type { LedgerSummary, VerifyState } from "./api";
+import type { LedgerSummary, Readiness, ReadinessLine, ReadinessState, VerifyState } from "./api";
 
 // Plain-language evidence state for a node. "Not configured" and "not run" are never shown as
 // a pass: absence of evidence is stated, not hidden.
@@ -19,9 +19,50 @@ export function evidenceSummary(s: LedgerSummary | undefined): string {
     return parts.join(" · ");
 }
 
-// True when the ledger holds a blocker finding or an open decision, two of the reasons the server's
-// done gate refuses (it also needs an approve review and passing verify evidence: ask GET /findings).
-export function hasDoneBlockers(s: LedgerSummary | undefined): boolean {
-    if (!s) return false;
-    return s.open_findings.some((f) => f.severity === "blocker") || s.open_decisions.length > 0;
+// Evidence lines (GET /nodes/{id}/readiness). Each state is spelled out as text: a line nobody
+// recorded is "missing", never blank, and a stale line says so beside its state.
+export const LINE_STATE_LABEL: Record<ReadinessState, string> = {
+    pass: "passed",
+    fail: "failed",
+    not_configured: "not configured",
+    not_runnable: "could not run",
+    missing: "missing",
+};
+
+const LINE_KIND_LABEL: Record<string, string> = {
+    scope: "Scope",
+    deliverables: "Deliverables",
+    drift: "Drift",
+    verify: "Verify",
+    edge: "Dependent",
+    review: "Review",
+    claim: "Claim",
+    merge: "Merge",
+};
+
+export function lineTitle(l: ReadinessLine): string {
+    const kind = LINE_KIND_LABEL[l.kind] ?? l.kind;
+    return l.name ? `${kind} ${l.name}` : kind;
+}
+
+// The age note for a line: "stale: why", "unbound", or the acknowledgement that covers it.
+export function lineAgeNote(l: ReadinessLine): string {
+    const parts: string[] = [];
+    if (l.commit) parts.push(`at ${l.commit.slice(0, 7)}${l.dirty ? " (uncommitted changes)" : ""}`);
+    if (l.stale) parts.push(`stale: ${l.stale_reason ?? "files changed since"}`);
+    else if (l.unbound) parts.push("no commit recorded, so its age is unknown");
+    if (l.acknowledged) parts.push(`acknowledged: ${l.acknowledged.reason}${l.acknowledged.by ? ` (${l.acknowledged.by})` : ""}`);
+    return parts.join(" · ");
+}
+
+// Lines the node panel shows as observations: the ones with a recorded source. Findings, decisions
+// and text sync have their own detail above.
+export function observedLines(r: Readiness | undefined): ReadinessLine[] {
+    if (!r) return [];
+    return r.lines.filter((l) => !["findings", "decisions", "text_sync"].includes(l.kind));
+}
+
+// A line can be acknowledged only for staleness: a failure or a missing line stays unmet.
+export function canAcknowledge(l: ReadinessLine): boolean {
+    return !!l.stale && !!l.record_id && !l.acknowledged;
 }

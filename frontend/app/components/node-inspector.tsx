@@ -31,7 +31,7 @@ import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
 import { Overlay } from "./overlay";
 import { StatusIcon } from "./status-icon";
-import { NodeEvidence, evidenceSummary, useNodeLedger } from "./node-evidence";
+import { NodeEvidence, evidenceSummary, useNodeLedger, useNodeReadiness } from "./node-evidence";
 import { PanelHeaderActions, RightRailPanel } from "./right-rail-panel";
 import { nodeSettingsSummary } from "../node-settings";
 import { INSPECTOR_CLOSE_REQUEST_EVENT, inspectorCloseAction, isInspectorDirty, restoreInspectorFocus, setInspectorDirty } from "../right-rail-state";
@@ -84,6 +84,8 @@ export default function NodeInspector({
     const [evidenceOpen, setEvidenceOpen] = useState(false);
     // Refetched after a save or an outside change (refreshKey), so a recorded finding appears.
     const ledger = useNodeLedger(nodeId, refreshKey);
+    const [readinessKey, setReadinessKey] = useState(0);
+    const readiness = useNodeReadiness(nodeId, refreshKey + readinessKey);
     const [buildOrder, setBuildOrder] = useState<BuildOrder | null>(null);
     const [allNodes, setAllNodes] = useState<DependsOption[] | null>(null);
     const [presentationTouched, setPresentationTouched] = useState(false);
@@ -438,7 +440,14 @@ export default function NodeInspector({
                             maxHeightClass="max-h-[60vh]"
                             summary={<span className="text-xs text-muted-foreground">{evidenceSummary(ledger.data?.summary)}</span>}
                         >
-                            <NodeEvidence summary={ledger.data?.summary} records={ledger.data?.records ?? []} error={ledger.error} />
+                            <NodeEvidence
+                                summary={ledger.data?.summary}
+                                records={ledger.data?.records ?? []}
+                                error={ledger.error}
+                                readiness={readiness.data}
+                                readinessError={readiness.error}
+                                onChanged={() => setReadinessKey((k) => k + 1)}
+                            />
                         </CollapsibleSection>
                         <section aria-labelledby={`${uid}-settings`} className="flex shrink-0 flex-col gap-2">
                             <h3 id={`${uid}-settings`} className={sectionLabelClass}>
