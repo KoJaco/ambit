@@ -281,7 +281,7 @@ func TestMCPServerListsTools(t *testing.T) {
 		"set_relationship": true, "delete_relationship": true, "get_context": true, "check_scope": true, "update_node_status": true,
 		"get_graph": true, "list_proposals": true, "list_icons": true, "check_drift": true,
 		"set_constraints": true, "get_build_order": true, "get_started": true, "check_model": true,
-		"get_proposal": true, "wait_for_proposal": true, "get_readiness": true,
+		"get_proposal": true, "wait_for_proposal": true, "get_readiness": true, "list_inbox": true,
 		"rename_node": true, "withdraw_proposal": true,
 		"check_deliverables": true, "run_verify": true, "check_dependents": true, "check_contract_sync": true, "set_part": true,
 		"record_review": true, "record_finding": true, "resolve_finding": true, "record_decision": true, "answer_decision": true, "record_change_note": true, "get_ledger": true, "get_node_round": true,
@@ -292,8 +292,8 @@ func TestMCPServerListsTools(t *testing.T) {
 	if len(want) != 0 {
 		t.Fatalf("missing tools %v (got %d)", want, len(res.Tools))
 	}
-	if len(res.Tools) != 35 {
-		t.Fatalf("got %d tools, want 35", len(res.Tools))
+	if len(res.Tools) != 36 {
+		t.Fatalf("got %d tools, want 36", len(res.Tools))
 	}
 }
 

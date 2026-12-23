@@ -197,3 +197,21 @@ func TestNeedsOwnerLeavesTheAgentListAndStillBlocksDone(t *testing.T) {
 		t.Fatalf("%+v", open)
 	}
 }
+
+func TestListInboxMatchesTheCoreList(t *testing.T) {
+	s, idx, _ := planSession(t)
+	node := firstNode(t, idx)
+	f, _ := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: node, Severity: core.SeverityMajor, Text: "fix me"})
+	idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: node, Severity: core.SeverityMinor, Text: "mine to keep"})
+	idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFindingStatus, Ref: f.ID, Status: core.FindingOpen, Assignee: core.AssigneeAgent})
+	out := callTool(t, s, "list_inbox", map[string]any{"assignee": "agent"})
+	rows := out["rows"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["key"] != f.ID || rows[0].(map[string]any)["assignee"] != "agent" {
+		t.Fatalf("%v", out)
+	}
+	all := callTool(t, s, "list_inbox", map[string]any{})
+	want, _ := idx.Inbox(core.InboxOptions{})
+	if len(all["rows"].([]any)) != len(want) {
+		t.Fatalf("%d vs %d", len(all["rows"].([]any)), len(want))
+	}
+}

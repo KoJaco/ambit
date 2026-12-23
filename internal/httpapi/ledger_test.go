@@ -116,3 +116,23 @@ func TestReadinessEndpoint(t *testing.T) {
 		t.Fatalf("unknown node: %d", code)
 	}
 }
+
+func TestGetInboxFiltersByAssignee(t *testing.T) {
+	idx, _ := newModel(t)
+	doJSON(t, idx, http.MethodPost, "/nodes", map[string]any{"id": "svc", "name": "Svc", "type": "service"})
+	doJSON(t, idx, http.MethodPost, "/ledger/finding", map[string]any{"node_id": "svc", "severity": "major", "text": "x"})
+	m := decodeMap(t, getJSON(t, idx, "/inbox"))
+	rows := m["rows"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["kind"] != "finding" || rows[0].(map[string]any)["node_name"] != "Svc" {
+		t.Fatalf("%v", m)
+	}
+	if n := len(decodeMap(t, getJSON(t, idx, "/inbox?assignee=agent"))["rows"].([]any)); n != 0 {
+		t.Fatalf("%d", n)
+	}
+	if n := len(decodeMap(t, getJSON(t, idx, "/inbox?node=nope"))["rows"].([]any)); n != 0 {
+		t.Fatalf("%d", n)
+	}
+	if rec := do(t, Handler(idx), http.MethodGet, "/inbox?assignee=robot"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad assignee: %d", rec.Code)
+	}
+}

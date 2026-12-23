@@ -23,6 +23,7 @@ export default defineConfig({
       "/check-model": "http://127.0.0.1:8080",
       "/ledger": "http://127.0.0.1:8080",
       "/findings": "http://127.0.0.1:8080",
+      "/inbox": "http://127.0.0.1:8080",
       "/events": {
         target: "http://127.0.0.1:8080",
         changeOrigin: true,
