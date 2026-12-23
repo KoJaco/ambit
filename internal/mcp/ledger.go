@@ -97,6 +97,13 @@ func toIDs(in []string) []core.NodeID {
 }
 
 func (e *toolEnv) appendOut(r core.LedgerRecord) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	// The session says who wrote the record; `by` stays the free-text name the caller gave.
+	if r.Actor == "" {
+		r.Actor = e.sessionActor()
+	}
+	if r.Role == "" {
+		r.Role = e.sessionRole()
+	}
 	rec, err := e.idx.AppendLedger(r)
 	if err != nil {
 		return nil, ledgerRecordOut{}, err

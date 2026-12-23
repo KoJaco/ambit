@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,12 +23,18 @@ func Run(ctx context.Context, dir string) error {
 
 // RoleArchitect is the only non-default role. A server started with it also registers
 // accept_proposal (decision 0017).
-const RoleArchitect = "architect"
+const RoleArchitect = core.RoleArchitect
+
+// RoleImplementer labels records written by a default (non-architect) session.
+const RoleImplementer = "implementer"
 
 // Options configures an MCP server.
 type Options struct {
 	// Role is "" (the default) or RoleArchitect.
 	Role string
+	// Actor names the session on the records it writes. Empty uses AMBIT_ACTOR, then the role
+	// ("architect" or "implementer"). It is a label, not an authenticated identity.
+	Actor string
 }
 
 // RunWith is Run with options.
@@ -56,7 +63,10 @@ func RunWith(ctx context.Context, dir string, opts Options) error {
 	// initialize), so a later method change is only visible through get_started.
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "ambit", Version: "v1"},
 		&sdkmcp.ServerOptions{Instructions: idx.ActiveMethod().Guidance})
-	env := &toolEnv{idx: idx, dir: dir, role: opts.Role}
+	env := &toolEnv{idx: idx, dir: dir, role: opts.Role, actor: opts.Actor}
+	if env.actor == "" {
+		env.actor = strings.TrimSpace(os.Getenv("AMBIT_ACTOR"))
+	}
 	registerTools(srv, env)
 	return srv.Run(ctx, &sdkmcp.StdioTransport{})
 }
@@ -67,6 +77,8 @@ type toolEnv struct {
 	// role is the --role the server was started with; accept_proposal exists only for
 	// RoleArchitect.
 	role string
+	// actor is the session's label on the records it writes; see sessionActor.
+	actor string
 
 	originOnce sync.Once
 	origin     string
@@ -129,4 +141,20 @@ func registerTools(srv *sdkmcp.Server, env *toolEnv) {
 	if env.role == RoleArchitect {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "accept_proposal", Description: acceptProposalDescription}, env.handleAcceptProposal)
 	}
+}
+
+// sessionRole is the role the session's records and status changes carry.
+func (e *toolEnv) sessionRole() string {
+	if e.role == RoleArchitect {
+		return RoleArchitect
+	}
+	return RoleImplementer
+}
+
+// sessionActor is who the session's records name: AMBIT_ACTOR, else the role.
+func (e *toolEnv) sessionActor() string {
+	if e.actor != "" {
+		return e.actor
+	}
+	return e.sessionRole()
 }

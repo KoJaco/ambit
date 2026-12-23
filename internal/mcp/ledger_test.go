@@ -215,3 +215,25 @@ func TestListInboxMatchesTheCoreList(t *testing.T) {
 		t.Fatalf("%d vs %d", len(all["rows"].([]any)), len(want))
 	}
 }
+
+func TestSessionRecordsCarryActorAndRole(t *testing.T) {
+	_, idx, dir := planSession(t)
+	node := firstNode(t, idx)
+	for _, c := range []struct {
+		role, actor, wantActor, wantRole string
+	}{
+		{"", "", "implementer", "implementer"},
+		{RoleArchitect, "", "architect", "architect"},
+		{RoleArchitect, "claude-opus", "claude-opus", "architect"},
+	} {
+		env := &toolEnv{idx: idx, dir: dir, role: c.role, actor: c.actor}
+		_, out, err := env.handleRecordFinding(context.Background(), nil, recordFindingIn{NodeID: string(node), Severity: "minor", Text: "x", By: "free text"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := out.Record
+		if r.Actor != c.wantActor || r.Role != c.wantRole || r.By != "free text" {
+			t.Fatalf("%+v want %s/%s", r, c.wantActor, c.wantRole)
+		}
+	}
+}

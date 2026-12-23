@@ -57,6 +57,8 @@ type Index struct {
 	Parts []Part
 	// ProposalPolicy is config.json "proposal_policy" (decision 0017). Human-set only.
 	ProposalPolicy ProposalPolicy
+	// DonePolicy is config.json "done_policy" (stage 30). Human-set only.
+	DonePolicy DonePolicy
 
 	// staging is set only while stageLocked runs.
 	staging *stagingCtx
@@ -237,6 +239,7 @@ func (idx *Index) readConfig() error {
 	}
 	idx.Parts = idx.parseParts(obj)
 	idx.ProposalPolicy = idx.parseProposalPolicy(obj)
+	idx.DonePolicy = idx.parseDonePolicy(obj)
 	idx.loadMethods()
 	return nil
 }
@@ -565,6 +568,7 @@ func (idx *Index) reload() error {
 	idx.Scope = next.Scope
 	idx.Parts = next.Parts
 	idx.ProposalPolicy = next.ProposalPolicy
+	idx.DonePolicy = next.DonePolicy
 	idx.userMethods = next.userMethods
 	idx.activeMethod = next.activeMethod
 	idx.localUnknown = next.localUnknown
