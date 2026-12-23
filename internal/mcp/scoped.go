@@ -119,11 +119,71 @@ func (e *toolEnv) handlePromoteRecord(_ context.Context, _ *sdkmcp.CallToolReque
 	return nil, ledgerRecordOut{Record: rec}, nil
 }
 
+const (
+	fileChangeRequestDescription    = "Ask another node for a change you need (a one-line edit in a caller, a method on its type, a shared file). Say what and, if you know them, which paths. The request shows in the target's brief and the inbox; it is advisory unless you set blocks_source, which makes your readiness show an unmet line until it is done or declined. A node-scoped session files only as its own node. Append-only. " + ledgerGuidance
+	resolveChangeRequestDescription = "Move a change request on: accepted or declined (needs a reason) by an architect session, done (with the commit that made the change) by the node asked or the architect. Declined and done are final. Append-only. " + ledgerGuidance
+)
+
+type fileChangeRequestIn struct {
+	From         string   `json:"from_node,omitempty" jsonschema:"the node asking (a node-scoped session defaults to its node)"`
+	To           string   `json:"to_node" jsonschema:"the node you need a change from"`
+	Text         string   `json:"text" jsonschema:"what you need and why"`
+	Paths        []string `json:"paths,omitempty" jsonschema:"repo-relative files the change touches"`
+	BlocksSource bool     `json:"blocks_source,omitempty" jsonschema:"your node cannot finish until this is done or declined"`
+}
+
+type resolveChangeRequestIn struct {
+	RequestID string `json:"request_id" jsonschema:"id of the change_request record"`
+	Status    string `json:"status" jsonschema:"accepted, declined or done"`
+	Reason    string `json:"reason,omitempty" jsonschema:"required when declining"`
+	Commit    string `json:"commit,omitempty" jsonschema:"the commit that made the change (done)"`
+}
+
+func (e *toolEnv) handleFileChangeRequest(_ context.Context, _ *sdkmcp.CallToolRequest, in fileChangeRequestIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	from, err := e.nodeOr(in.From)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	if from == "" {
+		return nil, ledgerRecordOut{}, fmt.Errorf("from_node is required")
+	}
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerChangeRequest, From: core.NodeID(from), To: core.NodeID(in.To), Text: in.Text, Paths: in.Paths, BlocksSource: in.BlocksSource})
+}
+
+func (e *toolEnv) handleResolveChangeRequest(_ context.Context, _ *sdkmcp.CallToolRequest, in resolveChangeRequestIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	all, err := e.idx.Requests()
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	var req *core.RequestView
+	for i := range all {
+		if all[i].ID == in.RequestID {
+			req = &all[i]
+		}
+	}
+	if req == nil {
+		return nil, ledgerRecordOut{}, fmt.Errorf("%q is not a change request", in.RequestID)
+	}
+	switch in.Status {
+	case core.RequestAccepted, core.RequestDeclined:
+		if e.scoped() || e.role != RoleArchitect {
+			return nil, ledgerRecordOut{}, fmt.Errorf("only an architect session (or a human in the UI) accepts or declines a change request")
+		}
+	case core.RequestDone:
+		if e.scoped() && string(req.To) != e.node {
+			return nil, ledgerRecordOut{}, fmt.Errorf("this session is confined to node %q: only the node asked (%s) marks a request done", e.node, req.To)
+		}
+	}
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerRequestStatus, Ref: in.RequestID, Status: in.Status, Reason: in.Reason, Commit: in.Commit})
+}
+
 // registerScopedTools adds the tools only a node-scoped (or any) session writes records with.
 func registerEvidenceTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_claim", Description: recordClaimDescription}, env.handleRecordClaim)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_observation", Description: recordObservationDescription}, env.handleRecordObservation)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_report", Description: recordReportDescription}, env.handleRecordReport)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "file_change_request", Description: fileChangeRequestDescription}, env.handleFileChangeRequest)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "resolve_change_request", Description: resolveChangeRequestDescription}, env.handleResolveChangeRequest)
 	if env.role == RoleArchitect && !env.scoped() {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "promote_record", Description: promoteRecordDescription}, env.handlePromoteRecord)
 	}

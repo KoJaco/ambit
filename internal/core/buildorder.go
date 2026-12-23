@@ -56,6 +56,10 @@ type BuildItem struct {
 	BlocksCount int `json:"blocks_count"`
 	// ReleasesOn is the node's effective release policy: merged or accepted.
 	ReleasesOn string `json:"releases_on"`
+	// RequestsOpen counts change requests other nodes filed against this node that are still
+	// open or accepted; RequestedBy names the filing nodes. Advisory: they do not block.
+	RequestsOpen int      `json:"requests_open,omitempty"`
+	RequestedBy  []NodeID `json:"requested_by,omitempty"`
 	// Released is true when the node frees its dependents by a merge record although it is not
 	// done (its status is unchanged); ReleasedBy is that merge record's id.
 	Released   bool   `json:"released,omitempty"`
@@ -207,6 +211,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 		}
 	}
 	g := newDepGraph(idx.Nodes, idx.Children).withReleased(idx.releasedLocked())
+	openReqs := idx.openRequestsByTargetLocked()
 	buildable := g.buildable
 
 	done := g.doneFn()
@@ -294,6 +299,10 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 		item.GatedBy = sortByPos(g.gaters[b], pos)
 		item.HumanGates = gateStates(n, cleared)
 		item.ReleasesOn = effectiveReleasesOn(activeMethodForRelease(idx), n)
+		for _, v := range openReqs[b] {
+			item.RequestsOpen++
+			item.RequestedBy = appendUniqueNode(item.RequestedBy, v.From)
+		}
 		if by, ok := g.released[b]; ok && !item.Done {
 			item.Released, item.ReleasedBy = true, by
 		}

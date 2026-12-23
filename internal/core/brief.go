@@ -80,6 +80,7 @@ func (idx *Index) Brief(id NodeID) (string, error) {
 	}
 
 	idx.writeLedgerSection(&b, id)
+	idx.writeRequestsSection(&b, id)
 
 	allowed := EffectiveScope(n)
 	fmt.Fprintf(&b, "You may modify only files matching these globs:\n")

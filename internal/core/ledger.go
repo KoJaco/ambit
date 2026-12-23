@@ -42,6 +42,9 @@ const (
 	// path with a LedgerPromotion record.
 	LedgerReport    LedgerKind = "report"
 	LedgerPromotion LedgerKind = "promotion"
+	// Stage 32: a node asks another for a change, and the request moves through statuses.
+	LedgerChangeRequest LedgerKind = "change_request"
+	LedgerRequestStatus LedgerKind = "request_status"
 	// LedgerEdgeProof records that a dependent's verify commands ran against its dependency:
 	// the proof belongs to the edge between two nodes, not to either one.
 	LedgerEdgeProof LedgerKind = "edge_proof"
@@ -135,6 +138,9 @@ type LedgerRecord struct {
 	// (self-reported). Title names a report; the body is Text.
 	Origin string `json:"origin,omitempty"`
 	Title  string `json:"title,omitempty"`
+	// BlocksSource (change_request): the filing node waits on the request; its readiness shows an
+	// unmet line until the request is done or declined.
+	BlocksSource bool `json:"blocks_source,omitempty"`
 
 	// Schema 2 (stage 28). Actor and Role say who acted and in what capacity (they are
 	// labels, not an access check); Milestone names the node milestone the record is about.
@@ -164,7 +170,7 @@ var ledgerKindOK = map[LedgerKind]bool{
 	LedgerReview: true, LedgerFinding: true, LedgerFindingStatus: true, LedgerVerifyRun: true,
 	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true, LedgerEdgeProof: true,
 	LedgerObservation: true, LedgerClaim: true, LedgerMerge: true, LedgerAmendment: true, LedgerAcknowledge: true, LedgerRename: true,
-	LedgerReport: true, LedgerPromotion: true,
+	LedgerReport: true, LedgerPromotion: true, LedgerChangeRequest: true, LedgerRequestStatus: true,
 }
 
 // Observation origins (stage 31).
@@ -226,6 +232,24 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, fmt.Errorf("%w: ref %q is not an existing report record", ErrLedger, r.Ref)
 		}
 		r.NodeID = ref.NodeID
+	case LedgerChangeRequest:
+		if r.From == r.To || !ledgerIDPattern.MatchString(string(r.From)) || !ledgerIDPattern.MatchString(string(r.To)) || idx.Nodes[r.From] == nil || idx.Nodes[r.To] == nil {
+			return r, fmt.Errorf("%w: a change request needs two different existing nodes (from and to)", ErrLedger)
+		}
+		r.NodeID = r.To
+	case LedgerRequestStatus:
+		all, err := idx.readLedgerLocked("")
+		if err != nil {
+			return r, err
+		}
+		req, cur, ok := foldRequest(all, r.Ref)
+		if !ok {
+			return r, fmt.Errorf("%w: ref %q is not an existing change request", ErrLedger, r.Ref)
+		}
+		if err := requestTransition(cur, r.Status); err != nil {
+			return r, err
+		}
+		r.NodeID, r.From, r.To = req.To, req.From, req.To
 	case LedgerAmendment:
 		ref, err := idx.findLedgerLocked(r.Ref)
 		if err != nil || (ref.Kind != LedgerDecision && ref.Kind != LedgerDecisionAnswer && ref.Kind != LedgerFinding) {
@@ -252,7 +276,7 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if !r.TextSync {
 		r.TextHashes = nil
 	}
-	if r.Kind != LedgerEdgeProof && r.Kind != LedgerRename && !(r.Kind == LedgerObservation && r.Source == ObsEdge) {
+	if r.Kind != LedgerEdgeProof && r.Kind != LedgerRename && r.Kind != LedgerChangeRequest && r.Kind != LedgerRequestStatus && !(r.Kind == LedgerObservation && r.Source == ObsEdge) {
 		r.From, r.To = "", ""
 	}
 	if r.Kind != LedgerObservation && r.Kind != LedgerVerifyRun {
@@ -489,6 +513,22 @@ func validateLedger(r LedgerRecord) error {
 		}
 		if len(r.Text) > MaxReportBytes {
 			return bad("a report body is limited to %d bytes", MaxReportBytes)
+		}
+	case LedgerChangeRequest:
+		if r.From == "" || r.To == "" {
+			return bad("change_request requires from and to nodes")
+		}
+		return need("text", r.Text)
+	case LedgerRequestStatus:
+		if err := need("ref", r.Ref); err != nil {
+			return err
+		}
+		switch r.Status {
+		case RequestAccepted, RequestDone:
+		case RequestDeclined:
+			return need("reason", r.Reason)
+		default:
+			return bad("request_status must be accepted, declined or done")
 		}
 	case LedgerPromotion:
 		if len(r.Paths) != 1 {

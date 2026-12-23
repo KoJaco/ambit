@@ -24,6 +24,7 @@ const (
 	LineTextSync     = "text_sync"
 	LineClaim        = "claim"
 	LineMerge        = "merge"
+	LineRequest      = "request"
 )
 
 // ReadinessOptions selects what Readiness reads.
@@ -311,6 +312,21 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	add(decisions)
 	if len(sum.TextStale) > 0 {
 		add(&ReadinessLine{Kind: LineTextSync, State: CheckFail, Reason: "the node's spec or contract disagrees with the design (" + strings.Join(sum.TextStale, ", ") + ")"})
+	}
+
+	// Change requests this node filed with blocks_source wait on someone else: unmet until done or
+	// declined. Advisory requests are not lines.
+	for _, v := range requestViews(all) {
+		if v.From != opts.NodeID || !v.BlocksSource {
+			continue
+		}
+		l := &ReadinessLine{Kind: LineRequest, Name: string(v.To), RecordID: v.ID, State: CheckPass, Detail: v.Status}
+		if !v.Closed() {
+			l.State, l.Reason = CheckFail, fmt.Sprintf("waiting on %s: %s (%s)", v.To, v.Text, v.Status)
+		} else if v.Status == RequestDeclined {
+			l.Detail = "declined: " + v.Reason
+		}
+		add(l)
 	}
 
 	// The latest claim and merge.

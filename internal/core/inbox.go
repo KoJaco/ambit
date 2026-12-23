@@ -16,6 +16,7 @@ const (
 	InboxGate     = "gate"
 	InboxProposal = "proposal"
 	InboxReport   = "report"
+	InboxRequest  = "request"
 )
 
 // Who an inbox row waits on.
@@ -24,7 +25,7 @@ const (
 	// AssigneeAgent (ledger.go) marks findings handed to an agent.
 )
 
-var inboxKindRank = map[string]int{InboxDecision: 0, InboxOwner: 1, InboxFinding: 2, InboxSync: 3, InboxReview: 4, InboxGate: 5, InboxProposal: 6, InboxReport: 7}
+var inboxKindRank = map[string]int{InboxDecision: 0, InboxOwner: 1, InboxFinding: 2, InboxSync: 3, InboxReview: 4, InboxGate: 5, InboxProposal: 6, InboxReport: 7, InboxRequest: 8}
 var inboxSeverityRank = map[string]int{SeverityBlocker: 0, SeverityMajor: 1, SeverityMinor: 2}
 
 // InboxRow is one thing waiting on someone. Common fields say what, where, who and how much it
@@ -54,6 +55,8 @@ type InboxRow struct {
 	Proposal  *ProposalSummary    `json:"proposal,omitempty"`
 	// Report is a report an agent handed back that nobody has promoted to a file yet.
 	Report *InboxReportInfo `json:"report,omitempty"`
+	// Request is a change request waiting for the architect or a human to accept or decline it.
+	Request *RequestView `json:"request,omitempty"`
 	// NodeIDs lists every node a decision or proposal touches.
 	NodeIDs []NodeID `json:"node_ids,omitempty"`
 }
@@ -201,6 +204,18 @@ func (idx *Index) Inbox(opts InboxOptions) ([]InboxRow, error) {
 		who := firstNonEmptyStr(r.Actor, r.By)
 		rows = append(rows, InboxRow{Kind: InboxReport, Key: r.ID, NodeID: r.NodeID, NodeName: nameOf(r.NodeID), Assignee: AssigneeHuman,
 			BlocksCount: blocksOf(r.NodeID), At: r.At, Text: r.Title, Report: &InboxReportInfo{Title: r.Title, By: who, Deliverables: deliverables[r.NodeID]}})
+	}
+	for _, v := range requestViews(all) {
+		if v.Status != RequestOpen {
+			continue
+		}
+		v := v
+		row := InboxRow{Kind: InboxRequest, Key: v.ID, NodeID: v.To, NodeName: nameOf(v.To), Assignee: AssigneeHuman, At: v.At, Text: v.Text, Request: &v, NodeIDs: []NodeID{v.To, v.From}}
+		row.BlocksCount = blocksOf(v.From)
+		if b := blocksOf(v.To); b > row.BlocksCount {
+			row.BlocksCount = b
+		}
+		rows = append(rows, row)
 	}
 	for i := range proposals {
 		p := proposals[i]
