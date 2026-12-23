@@ -161,3 +161,39 @@ func TestTakenBackFindingIsNotReportedAsAgentClosed(t *testing.T) {
 		t.Fatal("an unknown assignee must be rejected")
 	}
 }
+
+func TestNeedsOwnerLeavesTheAgentListAndStillBlocksDone(t *testing.T) {
+	s, idx, _ := planSession(t)
+	node := firstNode(t, idx)
+	f, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: node, Severity: core.SeverityBlocker, Text: "which provider?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFindingStatus, Ref: f.ID, Status: core.FindingOpen, Assignee: core.AssigneeAgent, By: "ui"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "resolve_finding", Arguments: map[string]any{"finding_id": f.ID, "status": "needs_owner"}})
+	if err != nil || !res.IsError {
+		t.Fatalf("needs_owner without a reason must fail: %v %+v", err, res)
+	}
+	callTool(t, s, "resolve_finding", map[string]any{"finding_id": f.ID, "status": "needs_owner", "reason": "a product call, not mine"})
+
+	open, _, err := idx.OpenLedgerItems()
+	if err != nil || len(open) != 1 || open[0].Assignee != "" || open[0].Current != core.FindingNeedsOwner {
+		t.Fatalf("still unresolved, off the agent's list: %v %+v", err, open)
+	}
+	if closed, _ := idx.AgentClosedFindings(); len(closed) != 0 {
+		t.Fatalf("needs_owner is not a close: %+v", closed)
+	}
+	sum, err := idx.LedgerSummaryFor(node)
+	if err != nil || len(sum.OpenFindings) != 1 || sum.OpenFindings[0].Current != core.FindingNeedsOwner {
+		t.Fatalf("%v %+v", err, sum.OpenFindings)
+	}
+	// A human can hand it back to the agent.
+	if _, err := idx.AppendLedger(core.LedgerRecord{Kind: core.LedgerFindingStatus, Ref: f.ID, Status: core.FindingOpen, Assignee: core.AssigneeAgent, By: "ui"}); err != nil {
+		t.Fatal(err)
+	}
+	if open, _, _ := idx.OpenLedgerItems(); len(open) != 1 || open[0].Assignee != core.AssigneeAgent {
+		t.Fatalf("%+v", open)
+	}
+}
