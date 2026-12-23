@@ -26,6 +26,7 @@
     "shared-manifest": "advisory",
     "verify-runnable": "advisory",
     "verify-requires": "advisory",
+    "milestone-scope": "advisory",
     "text-stale": "advisory"
   },
   "check": {"include_drift": false}

@@ -199,3 +199,74 @@ func TestReadinessDoneBlockersMatchTheGateAndMaySetMatchesIt(t *testing.T) {
 		t.Fatalf("one answer: %v vs %v", blockers, rd.DoneBlockers)
 	}
 }
+
+func TestMilestoneScopeIsValidatedAndCopied(t *testing.T) {
+	idx, _ := planRepo(t)
+	bad := [][]string{{"/abs/**"}, {"../x"}, {"src/[**"}, {""}}
+	for _, g := range bad {
+		in := CreateInput{ID: NodeID("n" + strings.Repeat("x", len(g[0]))), Name: "N", Type: "service",
+			NodeExtras: NodeExtras{Milestones: []Milestone{{ID: "m", Scope: g}}}}
+		if _, err := idx.Create(in); err == nil {
+			t.Errorf("scope %q must be rejected", g)
+		}
+	}
+	id := mustCreate(t, idx, CreateInput{ID: "n", Name: "N", Type: "service", Scope: []string{"src/**"},
+		NodeExtras: NodeExtras{Milestones: []Milestone{{ID: "api", Scope: []string{"src/api/**", "src/api/**", " src/lib/** "}}}}})
+	idx.mu.Lock()
+	got := idx.Nodes[id].Milestones[0].Scope
+	idx.mu.Unlock()
+	if strings.Join(got, ",") != "src/api/**,src/lib/**" {
+		t.Fatalf("deduplicated and trimmed: %v", got)
+	}
+	reloaded := reopen(t, idx.Dir)
+	if g := reloaded.Nodes["n"].Milestones[0].Scope; len(g) != 2 {
+		t.Fatalf("milestone scope survives a reload: %v", g)
+	}
+}
+
+func TestLintMilestoneScopeOutsideNode(t *testing.T) {
+	idx, _ := lintIdx(t, "advisory", RuleMilestoneScope)
+	mustCreate(t, idx, CreateInput{ID: "a", Name: "A", Type: "service", Scope: []string{"src/a/**"},
+		NodeExtras: NodeExtras{Milestones: []Milestone{{ID: "in", Scope: []string{"src/a/ui/**"}}, {ID: "out", Scope: []string{"src/b/**"}}}}})
+	f := onlyRule(findingsFor(t, idx, CheckModelOptions{}), RuleMilestoneScope)
+	if len(f) != 1 || !strings.Contains(f[0].Message, "milestone out") {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestReadinessMilestonesUseTheirOwnGlobsAndTrailers(t *testing.T) {
+	idx, dir := planRepo(t)
+	gitCmd(t, dir, "branch", "-M", "main")
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service", Scope: []string{"svc/**"},
+		NodeExtras: NodeExtras{Milestones: []Milestone{{ID: "api", Scope: []string{"svc/api/**"}}, {ID: "ui", Scope: []string{"svc/ui/**"}}}}})
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "model")
+	gitCmd(t, dir, "checkout", "-q", "-b", "work")
+	apiCommit := commitFile(t, dir, "svc/api/a.go", "a", "api work\n\nAmbit-Node: svc\nAmbit-Milestone: api")
+	commitFile(t, dir, "svc/ui/u.go", "u", "ui work\n\nAmbit-Node: svc\nAmbit-Milestone: ui")
+
+	for _, ms := range []string{"api", "ui"} {
+		if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, State: CheckPass, NodeID: "svc", Command: "true", Milestone: ms, Commit: apiCommit}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rd, err := idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	if err != nil || len(rd.Milestones) != 2 {
+		t.Fatalf("%+v %v", rd.Milestones, err)
+	}
+	byID := map[string]ReadinessMilestone{}
+	for _, m := range rd.Milestones {
+		byID[m.ID] = m
+	}
+	if got := byID["api"].Commits; len(got) != 1 || got[0] != apiCommit {
+		t.Fatalf("the api milestone owns only its trailer commit: %v", got)
+	}
+	// Both observations were taken at the api commit. The ui commit came after: it is inside
+	// the ui milestone's globs only.
+	if l := lineOf(Readiness{Lines: byID["api"].Lines}, LineVerify, "true"); l == nil || l.Staleness.Stale {
+		t.Fatalf("a later change under svc/ui does not make the api milestone's evidence stale: %+v", l)
+	}
+	if l := lineOf(Readiness{Lines: byID["ui"].Lines}, LineVerify, "true"); l == nil || !l.Staleness.Stale || !strings.Contains(l.Staleness.Reason, "svc/ui/u.go") {
+		t.Fatalf("the ui milestone's evidence is stale: %+v", l)
+	}
+}

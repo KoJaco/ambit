@@ -15,6 +15,7 @@
     "shared-manifest": "advisory",
     "verify-runnable": "advisory",
     "verify-requires": "advisory",
+    "milestone-scope": "advisory",
     "text-stale": "advisory",
     "edge-label": "advisory",
     "spec-present": "advisory"

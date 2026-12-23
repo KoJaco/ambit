@@ -294,6 +294,43 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	for _, l := range rd.Lines {
 		rd.Unmet = append(rd.Unmet, unmetSentences(l)...)
 	}
+	// Milestones: the commits whose Ambit-Milestone trailer names one, and the latest evidence
+	// recorded for it, judged against its own globs when it has them.
+	for _, m := range n.Milestones {
+		rm := ReadinessMilestone{ID: m.ID, Label: m.Label, Status: m.Status, Scope: cloneStrings(m.Scope), Commits: []string{}, Lines: []ReadinessLine{}}
+		globs := scope
+		if len(m.Scope) > 0 {
+			globs = m.Scope
+		}
+		for _, c := range att.Commits {
+			if c.Milestone == m.ID {
+				rm.Commits = append(rm.Commits, c.Commit)
+			}
+		}
+		latestBy := map[string]LedgerRecord{}
+		var keys []string
+		for _, r := range all {
+			if r.NodeID != opts.NodeID || r.Milestone != m.ID {
+				continue
+			}
+			kind, name := milestoneLineKind(r)
+			if kind == "" {
+				continue
+			}
+			key := kind + "\x00" + name
+			if _, seen := latestBy[key]; !seen {
+				keys = append(keys, key)
+			}
+			latestBy[key] = r
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			r := latestBy[key]
+			kind, name := milestoneLineKind(r)
+			rm.Lines = append(rm.Lines, bound(kind, name, r, globs))
+		}
+		rd.Milestones = append(rd.Milestones, rm)
+	}
 	rd.DoneBlockers, err = idx.ledgerBlockersLocked(opts.NodeID)
 	if err != nil {
 		return rd, err
@@ -333,4 +370,30 @@ func because(reason string) string {
 		return ""
 	}
 	return " (" + reason + ")"
+}
+
+// milestoneLineKind maps a record that names a milestone to the kind and name of the line that
+// shows it, or "" for a record kind that is not evidence about the work.
+func milestoneLineKind(r LedgerRecord) (kind, name string) {
+	switch effectiveKind(r) {
+	case LedgerVerifyRun:
+		return LineVerify, r.Command
+	case LedgerEdgeProof:
+		return LineEdge, string(r.From)
+	case LedgerObservation:
+		switch r.Source {
+		case ObsVerify:
+			return LineVerify, r.Command
+		case ObsEdge:
+			return LineEdge, string(r.From)
+		case ObsRepo:
+			return "", ""
+		}
+		return r.Source, ""
+	case LedgerClaim:
+		return LineClaim, ""
+	case LedgerReview:
+		return LineReview, ""
+	}
+	return "", ""
 }

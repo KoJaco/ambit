@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bmatcuk/doublestar/v4"
 )
 
 // Optional build-planning node fields (stage C). All of them are optional and bounded.
@@ -50,6 +52,10 @@ type Milestone struct {
 	ID     string `json:"id"`
 	Label  string `json:"label,omitempty"`
 	Status string `json:"status,omitempty"`
+	// Scope optionally narrows the node's scope to the files of this milestone. Readiness
+	// judges the milestone's evidence stale against these globs instead of the whole node's.
+	// Commits for the milestone carry an Ambit-Milestone trailer naming its id.
+	Scope []string `json:"scope,omitempty"`
 }
 
 // Requires names what a node's verify commands need on the machine that runs them: programs
@@ -195,6 +201,10 @@ func normalizeExtras(e NodeExtras) (NodeExtras, error) {
 		if utf8.RuneCountInString(m.Label) > MaxMilestoneLbl {
 			return out, fmt.Errorf("%w: a milestone label exceeds %d characters", ErrBadNodeMeta, MaxMilestoneLbl)
 		}
+		var scopeErr error
+		if m.Scope, scopeErr = cleanMilestoneScope(m.ID, m.Scope); scopeErr != nil {
+			return out, scopeErr
+		}
 		switch m.Status {
 		case "":
 			m.Status = MilestonePending
@@ -301,6 +311,9 @@ func cloneExtras(e NodeExtras) NodeExtras {
 	e.Deliverables = cloneStrings(e.Deliverables)
 	e.References = cloneStrings(e.References)
 	e.Milestones = append([]Milestone(nil), e.Milestones...)
+	for i := range e.Milestones {
+		e.Milestones[i].Scope = cloneStrings(e.Milestones[i].Scope)
+	}
 	e.Gates = append([]NodeID(nil), e.Gates...)
 	if e.Requires != nil {
 		e.Requires = &Requires{Tools: cloneStrings(e.Requires.Tools), Env: cloneStrings(e.Requires.Env)}
@@ -442,4 +455,31 @@ func encodeNodeExtras(n *Node, put func(string, any) error) error {
 		}
 	}
 	return nil
+}
+
+// MaxMilestoneScope bounds the globs of one milestone.
+const MaxMilestoneScope = 16
+
+// cleanMilestoneScope validates a milestone's globs: slash-separated, relative, valid patterns,
+// no duplicates. It returns nil for none.
+func cleanMilestoneScope(id string, globs []string) ([]string, error) {
+	if len(globs) == 0 {
+		return nil, nil
+	}
+	if len(globs) > MaxMilestoneScope {
+		return nil, fmt.Errorf("%w: milestone %q lists more than %d scope globs", ErrBadNodeMeta, id, MaxMilestoneScope)
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, g := range globs {
+		g = toSlash(strings.TrimSpace(g))
+		if g == "" || strings.HasPrefix(g, "/") || strings.Contains(g, "..") || !doublestar.ValidatePattern(g) {
+			return nil, fmt.Errorf("%w: milestone %q scope glob %q must be a relative, valid glob", ErrBadNodeMeta, id, g)
+		}
+		if !seen[g] {
+			seen[g] = true
+			out = append(out, g)
+		}
+	}
+	return out, nil
 }
