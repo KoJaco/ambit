@@ -364,7 +364,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 			switch {
 			case it.Status == StatusInProgress || it.Status == StatusNeedsReview:
 				res.InFlight = append(res.InFlight, it.ID)
-			case it.Class == ClassAgentParallel:
+			case it.Class == ClassAgentParallel && !it.Released:
 				res.Startable = append(res.Startable, it.ID)
 			}
 		}
@@ -372,7 +372,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 	// Only nodes an agent can start unattended are packed; needs-human nodes stay in ready_now.
 	agentReady := []NodeID{}
 	for _, it := range res.Order {
-		if !it.Done && it.Class == ClassAgentParallel {
+		if !it.Done && !it.Released && it.Class == ClassAgentParallel {
 			agentReady = append(agentReady, it.ID)
 		}
 	}

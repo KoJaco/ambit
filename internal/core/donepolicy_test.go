@@ -156,3 +156,71 @@ func TestMergedHighRiskNodeAwaitsAcceptanceUntilArchitectDone(t *testing.T) {
 		t.Fatalf("done releases the dependent: %+v", it)
 	}
 }
+
+func TestArchitectDoneRefusesWhenCommittersAreUnknownOrReviewMissing(t *testing.T) {
+	idx, dir := planRepo(t)
+	gitCmd(t, dir, "branch", "-M", "main")
+	// Medium risk, protected: releases on acceptance but review is not required by the ledger gate.
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service", Protected: true, Scope: []string{"svc/**"}, Status: StatusNeedsReview})
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "model")
+	gitCmd(t, dir, "checkout", "-q", "-b", "work")
+	commitFile(t, dir, "svc/a.go", "a", "add a\n\nAmbit-Node: svc") // no Ambit-Actor
+	if err := idx.SetDonePolicy(DonePolicy{ArchitectMayMarkDone: true}); err != nil {
+		t.Fatal(err)
+	}
+	passScope(t, idx, dir)
+	arch := StatusCaller{Role: "architect", Actor: "architect"}
+	err := idx.UpdateStatusAs("svc", StatusDone, arch)
+	if err == nil || !strings.Contains(err.Error(), "no review is recorded") || !strings.Contains(err.Error(), "cannot tell who committed") {
+		t.Fatalf("no review and unknown committers must both be said: %v", err)
+	}
+	review(t, idx, "someone")
+	if err := idx.UpdateStatusAs("svc", StatusDone, arch); err == nil || !strings.Contains(err.Error(), "cannot tell who committed") {
+		t.Fatalf("an unattributed commit leaves committers unknown: %v", err)
+	}
+}
+
+func TestMultipleActorTrailersAreSplit(t *testing.T) {
+	idx, dir := planRepo(t)
+	gitCmd(t, dir, "branch", "-M", "main")
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service", Risk: "high", Scope: []string{"svc/**"}, Status: StatusNeedsReview})
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "model")
+	gitCmd(t, dir, "checkout", "-q", "-b", "work")
+	commitFile(t, dir, "svc/a.go", "a", "add a\n\nAmbit-Node: svc\nAmbit-Actor: a\nAmbit-Actor: b")
+	idx.SetDonePolicy(DonePolicy{ArchitectMayMarkDone: true})
+	passScope(t, idx, dir)
+	review(t, idx, "a")
+	if err := idx.UpdateStatusAs("svc", StatusDone, StatusCaller{Role: "architect"}); err == nil || !strings.Contains(err.Error(), "also committed") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestAcceptedReleaseNodeAdviceIsNeedsReview(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "p", Name: "P", Type: "service", Protected: true})
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	if a := completionAdviceFor(idx.activeMethodLocked(), idx.Nodes["p"]); a.FinishStatus != string(StatusNeedsReview) {
+		t.Fatalf("%+v", a)
+	}
+}
+
+func TestInboxIsSafeAgainstConcurrentCreates(t *testing.T) {
+	idx, _ := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "base", Name: "Base", Type: "service"})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 20; i++ {
+			idx.Create(CreateInput{ID: NodeID("n" + string(rune('a'+i))), Name: "N", Type: "service"})
+		}
+	}()
+	for i := 0; i < 20; i++ {
+		if _, err := idx.Inbox(InboxOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	<-done
+}

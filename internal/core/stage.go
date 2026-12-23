@@ -196,6 +196,10 @@ func completionAdviceFor(m *Method, n *Node) CompletionAdvice {
 	case c.ReviewRequired:
 		c.FinishStatus = string(StatusNeedsReview)
 		c.Note = "Review is required: set needs_review, not done."
+	case effectiveReleasesOn(m, n) == ReleasesAccepted:
+		c.FinishStatus = string(StatusNeedsReview)
+		c.Reason = "releases on acceptance"
+		c.Note = "This node releases its dependents when accepted: set needs_review, not done."
 	default:
 		c.FinishStatus = string(StatusDone)
 	}

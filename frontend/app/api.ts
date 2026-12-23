@@ -1249,6 +1249,8 @@ export type LedgerPost =
           node_id: string;
           verdict: "approve" | "changes" | "blocker";
           by: string;
+          actor?: string;
+          role?: string;
           commit?: string;
       };
 

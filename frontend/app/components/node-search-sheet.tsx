@@ -15,6 +15,7 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
     const inputId = useId();
     const listId = useId();
     const closeRef = useRef<HTMLButtonElement>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
     const [nodes, setNodes] = useState<{ id: string; name: string }[] | null>(null);
     const [query, setQuery] = useState("");
     const [error, setError] = useState("");
@@ -44,14 +45,13 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
     }
 
     return (
-        <Sheet title="Find a node" closeLabel="Close node search" closeRef={closeRef} onClose={onClose} returnFocusRef={returnFocusRef}>
+        <Sheet title="Find a node" initialFocusRef={inputRef} closeLabel="Close node search" closeRef={closeRef} onClose={onClose} returnFocusRef={returnFocusRef}>
             <label htmlFor={inputId} className="text-sm text-muted-foreground">
                 Search by name or id
             </label>
             <input
                 id={inputId}
-                // eslint-disable-next-line jsx-a11y/no-autofocus
-                autoFocus
+                ref={inputRef}
                 className={`${inputClass} mt-1`}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -64,7 +64,7 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
                 aria-describedby={`${listId}-status`}
             />
             <p id={`${listId}-status`} role="status" aria-live="polite" className="mt-2 text-xs text-muted-foreground">
-                {nodes === null && !error ? "Loading nodes" : hits.length === 0 ? "No node matches." : `${hits.length} node${hits.length === 1 ? "" : "s"}. Enter opens the first.`}
+                {nodes === null && !error ? "Loading nodes" : hits.length === 0 ? "No node matches." : `${hits.length >= 50 ? "First 50 nodes" : `${hits.length} node${hits.length === 1 ? "" : "s"}`}. Enter opens the first.`}
             </p>
             {error ? (
                 <Notice tone="error" title="That did not work" role="alert">

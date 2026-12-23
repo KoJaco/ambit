@@ -36,7 +36,7 @@ func (idx *Index) releasedLocked() map[NodeID]string {
 			continue
 		}
 		n := idx.Nodes[r.NodeID]
-		if n == nil || n.Status == StatusDone || effectiveReleasesOn(m, n) != ReleasesMerged {
+		if n == nil || len(idx.Children[r.NodeID]) > 0 || n.Status == StatusDone || effectiveReleasesOn(m, n) != ReleasesMerged {
 			continue
 		}
 		out[r.NodeID] = r.ID

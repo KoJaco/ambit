@@ -15,6 +15,7 @@ export function Sheet({
     closeRef,
     onClose,
     returnFocusRef,
+    initialFocusRef,
     children,
 }: {
     title: string;
@@ -24,6 +25,8 @@ export function Sheet({
     closeRef: RefObject<HTMLButtonElement | null>;
     onClose: () => void;
     returnFocusRef?: RefObject<HTMLElement | null>;
+    /** Element to focus on open; defaults to the close button. */
+    initialFocusRef?: RefObject<HTMLElement | null>;
     children: ReactNode;
 }) {
     const titleId = useId();
@@ -33,7 +36,7 @@ export function Sheet({
             labelledBy={titleId}
             onClose={onClose}
             returnFocusRef={returnFocusRef}
-            initialFocusRef={closeRef}
+            initialFocusRef={initialFocusRef ?? closeRef}
         >
             <div className="flex items-center justify-between gap-2 px-5 py-3">
                 <h2

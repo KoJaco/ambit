@@ -336,7 +336,7 @@ frees the nodes that depend on it) or `accepted` (only status `done` does). Unse
 node field `releases_on` to override (a change to it needs a human to accept the proposal). `released`
 is true, with the merge record's id in `released_by`, when a merge record frees dependents although
 the node is not done; its status is unchanged and `blocked_by`, `ready_now` and `blocks_count` treat
-it as finished. A project that posts no merge records behaves as before.
+it as finished (it stays in `in_flight` while awaiting review, and is not offered as `startable`). Containers with children are not released by a merge record. A merge record releases for as long as the node is not done; reopening a node does not re-block dependents. A project that posts no merge records behaves as before.
 
 Only buildable nodes (leaves, or containers with `implementation` globs) are ordered; `wave`
 is 1-based and nodes in one wave can be built in parallel. `blocked_by` lists unmet
@@ -516,7 +516,7 @@ are labels, not authentication. An implementer session may not set `done` on a n
 on a node in `needs_review` when: no milestone is open, the ledger gate passes, the latest review is an
 approve whose `actor` is set and differs from every `Ambit-Actor` that committed for the node, and
 the evidence has no `fail` or `not_runnable` line and no `missing` verify, scope or edge line.
-Stale evidence never blocks. The refusal lists what is missing.
+Stale evidence never blocks. If who committed cannot be told (no attributed commits, even through the merge record's range, or a commit without `Ambit-Actor`), the call is refused: install the hook with `AMBIT_ACTOR` set. The refusal lists what is missing.
 
 > Changed in stage 22: `pass` on `check_deliverables`, `run_verify` and `check_dependents` is now
 > false when nothing was checked (use `state`), and `get_build_order` gains `startable` and

@@ -141,6 +141,13 @@ func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequ
 	if assignee == core.AssigneeAgent && in.Status != core.FindingOpen && strings.TrimSpace(in.Reason) == "" {
 		return nil, ledgerRecordOut{}, fmt.Errorf("finding %q was assigned to you: give a reason saying what you did", in.FindingID)
 	}
+	if sum2, err := e.idx.LedgerSummaryFor(rec.NodeID); err == nil {
+		for _, f := range sum2.OpenFindings {
+			if f.ID == in.FindingID && f.Current == core.FindingNeedsOwner && in.Status != core.FindingOpen && strings.TrimSpace(in.Reason) == "" {
+				return nil, ledgerRecordOut{}, fmt.Errorf("finding %q was sent to the owner: give a reason saying what changed", in.FindingID)
+			}
+		}
+	}
 	if in.Status == core.FindingNeedsOwner {
 		assignee = "" // it leaves the agent's list
 	}

@@ -163,3 +163,15 @@ func TestReadinessReleaseState(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 }
+
+func TestReleasedNodeIsNotOfferedAsStartable(t *testing.T) {
+	idx, dir := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "lib", Name: "Lib", Type: "service", Status: StatusSpecified})
+	mergeRecord(t, idx, dir, "lib")
+	res, _ := BuildOrder(idx, "")
+	for _, id := range append(append([]NodeID{}, res.Startable...), res.ParallelSet...) {
+		if id == "lib" {
+			t.Fatalf("a merged node must not be started again: %+v", res)
+		}
+	}
+}

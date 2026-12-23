@@ -166,7 +166,7 @@ export function InboxSheet({
                             <button type="button" aria-label={`Mark finding resolved on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "resolved", by: "ui" }))}>
                                 Mark resolved
                             </button>
-                            <button type="button" aria-label={`Ask agent to resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "open", assignee: "agent", by: "ui" }))}>
+                            <button type="button" aria-label={`${row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"} finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "open", assignee: "agent", by: "ui" }))}>
                                 {row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"}
                             </button>
                             <input aria-label={`Reason to waive finding on ${label}`} className={inputClass} placeholder="Reason to waive" value={draft} onChange={(e) => setDraft(e.target.value)} />
@@ -220,7 +220,7 @@ export function InboxSheet({
                                     aria-label={`Approve ${label}`}
                                     disabled={busy}
                                     className={sheetButtonClass}
-                                    onClick={() => void act(row.key, () => postLedger({ kind: "review", node_id: nodeId, verdict: "approve", by: "ui" }))}
+                                    onClick={() => void act(row.key, () => postLedger({ kind: "review", node_id: nodeId, verdict: "approve", by: "ui", actor: "human", role: "human" }))}
                                 >
                                     Approve
                                 </button>
@@ -248,7 +248,13 @@ export function InboxSheet({
                         </p>
                         {(row.node_ids ?? []).length > 0 ? <p className="mt-1 break-words text-xs text-muted-foreground">Touches {(row.node_ids ?? []).join(", ")}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <button type="button" aria-label={`Accept proposal ${row.key}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => acceptAll(row.key))}>
+                            <button type="button" aria-label={`Accept proposal ${row.key}`} disabled={busy} className={sheetButtonClass} onClick={() =>
+                                    void act(row.key, async () => {
+                                        const res = await acceptAll(row.key);
+                                        const bad = [...res.failed.map((f) => `${f.op} ${f.node_id}: ${f.error}`), ...res.skipped.map((s) => `skipped: ${s.reason ?? "not applied"}`)];
+                                        if (bad.length > 0) throw new Error(`Not accepted: ${bad.join("; ")}`);
+                                    })
+                                }>
                                 Accept all
                             </button>
                             <button type="button" aria-label={`Reject proposal ${row.key}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => rejectAll(row.key))}>

@@ -104,14 +104,20 @@ func (idx *Index) Inbox(opts InboxOptions) ([]InboxRow, error) {
 		return nil, err
 	}
 
+	names := map[NodeID]string{}
 	idx.mu.Lock()
+	for id, n := range idx.Nodes {
+		if n != nil {
+			names[id] = n.Name
+		}
+	}
+	idx.mu.Unlock()
 	nameOf := func(id NodeID) string {
-		if n := idx.Nodes[id]; n != nil {
-			return n.Name
+		if n, ok := names[id]; ok {
+			return n
 		}
 		return string(id)
 	}
-	idx.mu.Unlock()
 	blocksOf := func(id NodeID) int { return items[id].BlocksCount }
 
 	var rows []InboxRow

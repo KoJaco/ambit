@@ -64,6 +64,8 @@ type StatusCaller struct {
 // before the index lock because both run git.
 type architectEvidence struct {
 	committers map[string]bool
+	// unknown says who committed cannot be told: no attributed commits, or one without an actor.
+	unknown bool
 	lines      []ReadinessLine
 	err        error
 }
@@ -75,9 +77,30 @@ func (idx *Index) gatherArchitectEvidence(id NodeID) architectEvidence {
 		ev.err = err
 		return ev
 	}
+	if len(att.Commits) == 0 {
+		// On trunk after a merge there is nothing past the merge-base: use the merge record's range.
+		if recs, rerr := idx.ReadLedger(id); rerr == nil {
+			for i := len(recs) - 1; i >= 0; i-- {
+				if recs[i].Kind == LedgerMerge && recs[i].CommitRange != nil && recs[i].CommitRange.Base != "" {
+					if a2, aerr := idx.NodeAttribution(idx.Dir, id, recs[i].CommitRange.Base); aerr == nil {
+						att = a2
+					}
+					break
+				}
+			}
+		}
+	}
+	if len(att.Commits) == 0 {
+		ev.unknown = true
+	}
 	for _, c := range att.Commits {
-		if c.Actor != "" {
-			ev.committers[c.Actor] = true
+		if strings.TrimSpace(c.Actor) == "" {
+			ev.unknown = true
+		}
+		for _, a := range strings.Split(c.Actor, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				ev.committers[a] = true
+			}
 		}
 	}
 	rd, err := idx.Readiness(ReadinessOptions{Root: idx.Dir, NodeID: id})
@@ -105,6 +128,7 @@ func (idx *Index) UpdateStatusAs(id NodeID, status Status, caller StatusCaller) 
 		return idx.UpdateStatusGated(id, status)
 	}
 	idx.mu.Lock()
+	_ = idx.reload()
 	architect := caller.Role == RoleArchitect && idx.DonePolicy.ArchitectMayMarkDone
 	idx.mu.Unlock()
 	var ev architectEvidence
@@ -162,12 +186,17 @@ func (idx *Index) architectDoneLocked(id NodeID, ev architectEvidence) error {
 		}
 	}
 	switch {
-	case review == nil || review.Verdict != VerdictApprove:
-		// ledgerBlockers already says a review is missing.
+	case review == nil:
+		why = append(why, "no review is recorded; another actor must approve it")
+	case review.Verdict != VerdictApprove:
+		why = append(why, "the latest review is not an approve")
 	case review.Actor == "":
 		why = append(why, "the approving review names no actor (write it through an MCP session or `ambit ledger post review --actor`)")
 	case ev.committers[review.Actor]:
 		why = append(why, fmt.Sprintf("the approving review was written by %q, who also committed for this node; another actor must review", review.Actor))
+	}
+	if ev.unknown && ev.err == nil {
+		why = append(why, "cannot tell who committed for this node (no attributed commits, or a commit without Ambit-Actor); install the hook with AMBIT_ACTOR set")
 	}
 	if ev.err != nil {
 		why = append(why, "evidence could not be read: "+ev.err.Error())
