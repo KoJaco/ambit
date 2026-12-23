@@ -54,6 +54,12 @@ type ReadinessLine struct {
 	Milestone  string `json:"milestone,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Detail     string `json:"detail,omitempty"`
+	// Origin is where the observation came from (ambit, ci or agent). SelfReported is true for
+	// an agent-posted one; Corroborated says an ambit or ci observation of the same check at
+	// the same commit passed too.
+	Origin       string `json:"origin,omitempty"`
+	SelfReported bool   `json:"self_reported,omitempty"`
+	Corroborated bool   `json:"corroborated,omitempty"`
 	Staleness
 	Acknowledged *Acknowledgement `json:"acknowledged,omitempty"`
 }
@@ -189,7 +195,11 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	// bound turns a record into a line; its age is judged later against globs.
 	bound := func(kind, name string, r LedgerRecord, base []string) *ReadinessLine {
 		l := &ReadinessLine{Kind: kind, Name: name, State: recordState(r), RecordID: r.ID, ObservedAt: r.At, Commit: r.Commit,
-			Dirty: r.Dirty, By: r.By, Milestone: r.Milestone, Reason: r.Reason}
+			Dirty: r.Dirty, By: r.By, Milestone: r.Milestone, Reason: r.Reason, Origin: r.Origin}
+		if r.Origin == OriginAgent {
+			l.SelfReported = true
+			l.Corroborated = corroborated(all, r)
+		}
 		switch kind {
 		case LineReview:
 			l.State = CheckPass
@@ -481,4 +491,21 @@ func milestoneLineKind(r LedgerRecord) (kind, name string) {
 		return LineReview, ""
 	}
 	return "", ""
+}
+
+// corroborated reports whether an observation that ambit ran or CI posted says the same check
+// passed at the same commit as an agent's own observation r.
+func corroborated(all []LedgerRecord, r LedgerRecord) bool {
+	if r.Commit == "" {
+		return false
+	}
+	for _, o := range all {
+		if o.Kind != LedgerObservation || o.ID == r.ID || o.NodeID != r.NodeID || o.Source != r.Source {
+			continue
+		}
+		if (o.Origin == OriginAmbit || o.Origin == OriginCI) && o.Commit == r.Commit && o.Command == r.Command && recordState(o) == CheckPass {
+			return true
+		}
+	}
+	return false
 }

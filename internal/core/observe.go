@@ -29,7 +29,7 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 	if err != nil {
 		return LedgerRecord{}, err
 	}
-	rec := LedgerRecord{Kind: LedgerObservation, Source: opts.Source, NodeID: opts.NodeID, By: opts.By}
+	rec := LedgerRecord{Kind: LedgerObservation, Source: opts.Source, NodeID: opts.NodeID, By: opts.By, Origin: OriginAmbit}
 	switch opts.Source {
 	case ObsScope:
 		idx.mu.Lock()
@@ -139,7 +139,7 @@ func (idx *Index) ObserveRepo(dir string, node NodeID, commit, by string) ([]Led
 	cmds := cloneStrings(idx.RepoVerify)
 	idx.mu.Unlock()
 	if len(cmds) == 0 {
-		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsRepo, NodeID: node, By: by, State: CheckNotConfigured, Reason: "no repo_verify commands in .arch/config.json: nothing was run at the merge commit"}
+		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsRepo, NodeID: node, By: by, Origin: OriginAmbit, State: CheckNotConfigured, Reason: "no repo_verify commands in .arch/config.json: nothing was run at the merge commit"}
 		idx.mu.Lock()
 		idx.stampObservation(&rec, dir)
 		idx.mu.Unlock()
@@ -154,7 +154,7 @@ func (idx *Index) ObserveRepo(dir string, node NodeID, commit, by string) ([]Led
 	for _, c := range cmds {
 		res := runOne(context.Background(), dir, c, verifyTimeout(MaxVerifyTimeoutS), nil)
 		state, why := observationState(res.Status, res.Reason)
-		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsRepo, NodeID: node, By: by, Command: c, State: state, Reason: why, DurationMS: res.DurationMS, Fingerprint: &fp}
+		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsRepo, NodeID: node, By: by, Origin: OriginAmbit, Command: c, State: state, Reason: why, DurationMS: res.DurationMS, Fingerprint: &fp}
 		idx.mu.Lock()
 		idx.applyReportStamp(&rec, VerifyReport{Dir: dir, Commit: start.Commit, Dirty: start.Dirty, DiffHash: start.DiffHash, ChangedDuringRun: takeStamp(dir) != start})
 		idx.mu.Unlock()

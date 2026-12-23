@@ -78,6 +78,10 @@ func cmdLedger(dir string, args []string, stdout, stderr io.Writer) int {
 		kind := core.LedgerKind(flags["kind"])
 		rec := core.LedgerRecord{Kind: kind, NodeID: core.NodeID(flags["node"]), By: by, Commit: flags["commit"],
 			Actor: flags["actor"], Role: flags["role"], Milestone: flags["milestone"], Artifact: flags["artifact"]}
+		if kind == core.LedgerObservation || kind == core.LedgerVerifyRun {
+			// Posted from a shell or a CI job: not produced by ambit, not an agent session.
+			rec.Origin = core.OriginCI
+		}
 		if r := flags["range"]; r != "" {
 			base, head, ok := strings.Cut(r, "..")
 			if !ok || base == "" || head == "" {

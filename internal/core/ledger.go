@@ -37,6 +37,11 @@ const (
 	LedgerDecisionAnswer LedgerKind = "decision_answer"
 	LedgerChangeNote     LedgerKind = "change_note"
 	LedgerOverride       LedgerKind = "override"
+	// LedgerReport is a markdown body a node's agent hands back (a spike's findings, a design
+	// note) because it cannot write the file. A human or the architect promotes it to a deliverable
+	// path with a LedgerPromotion record.
+	LedgerReport    LedgerKind = "report"
+	LedgerPromotion LedgerKind = "promotion"
 	// LedgerEdgeProof records that a dependent's verify commands ran against its dependency:
 	// the proof belongs to the edge between two nodes, not to either one.
 	LedgerEdgeProof LedgerKind = "edge_proof"
@@ -125,6 +130,12 @@ type LedgerRecord struct {
 	From NodeID `json:"from,omitempty"`
 	To   NodeID `json:"to,omitempty"`
 
+	// Stage 31. Origin says where an observation came from, stamped by ambit and never taken from a
+	// caller: ambit ran the check, a shell or CI posted it, or an agent session posted it
+	// (self-reported). Title names a report; the body is Text.
+	Origin string `json:"origin,omitempty"`
+	Title  string `json:"title,omitempty"`
+
 	// Schema 2 (stage 28). Actor and Role say who acted and in what capacity (they are
 	// labels, not an access check); Milestone names the node milestone the record is about.
 	Actor     string `json:"actor,omitempty"`
@@ -153,7 +164,18 @@ var ledgerKindOK = map[LedgerKind]bool{
 	LedgerReview: true, LedgerFinding: true, LedgerFindingStatus: true, LedgerVerifyRun: true,
 	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true, LedgerEdgeProof: true,
 	LedgerObservation: true, LedgerClaim: true, LedgerMerge: true, LedgerAmendment: true, LedgerAcknowledge: true, LedgerRename: true,
+	LedgerReport: true, LedgerPromotion: true,
 }
+
+// Observation origins (stage 31).
+const (
+	OriginAmbit = "ambit"
+	OriginCI    = "ci"
+	OriginAgent = "agent"
+)
+
+// MaxReportBytes caps a report body.
+const MaxReportBytes = 64 * 1024
 
 var ledgerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,199}$`)
 
@@ -198,6 +220,12 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, fmt.Errorf("%w: ref %q is not an existing ledger record", ErrLedger, r.Ref)
 		}
 		r.NodeID = ref.NodeID
+	case LedgerPromotion:
+		ref, err := idx.findLedgerLocked(r.Ref)
+		if err != nil || ref.Kind != LedgerReport {
+			return r, fmt.Errorf("%w: ref %q is not an existing report record", ErrLedger, r.Ref)
+		}
+		r.NodeID = ref.NodeID
 	case LedgerAmendment:
 		ref, err := idx.findLedgerLocked(r.Ref)
 		if err != nil || (ref.Kind != LedgerDecision && ref.Kind != LedgerDecisionAnswer && ref.Kind != LedgerFinding) {
@@ -226,6 +254,14 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	}
 	if r.Kind != LedgerEdgeProof && r.Kind != LedgerRename && !(r.Kind == LedgerObservation && r.Source == ObsEdge) {
 		r.From, r.To = "", ""
+	}
+	if r.Kind != LedgerObservation && r.Kind != LedgerVerifyRun {
+		r.Origin = ""
+	} else if r.Origin != "" && r.Origin != OriginAmbit && r.Origin != OriginCI && r.Origin != OriginAgent {
+		return r, fmt.Errorf("%w: origin must be ambit, ci or agent", ErrLedger)
+	}
+	if r.Kind != LedgerReport {
+		r.Title = ""
 	}
 	if r.Kind != LedgerObservation {
 		r.Source, r.State, r.Fingerprint = "", "", nil
@@ -441,6 +477,24 @@ func validateLedger(r LedgerRecord) error {
 			return bad("claim requires node_id")
 		}
 		return need("text", r.Text)
+	case LedgerReport:
+		if r.NodeID == "" {
+			return bad("report requires node_id")
+		}
+		if err := need("title", r.Title); err != nil {
+			return err
+		}
+		if err := need("text", r.Text); err != nil {
+			return err
+		}
+		if len(r.Text) > MaxReportBytes {
+			return bad("a report body is limited to %d bytes", MaxReportBytes)
+		}
+	case LedgerPromotion:
+		if len(r.Paths) != 1 {
+			return bad("promotion requires exactly one path")
+		}
+		return need("ref", r.Ref)
 	case LedgerMerge:
 		if r.NodeID == "" {
 			return bad("merge requires node_id")
@@ -871,7 +925,7 @@ func (idx *Index) RecordVerifyRun(rep VerifyReport, by string) ([]LedgerRecord, 
 	defer idx.mu.Unlock()
 	for _, r := range rep.Results {
 		state, why := observationState(r.Status, r.Reason)
-		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, State: state, Reason: why, NodeID: rep.NodeID, By: by, Command: r.Command, DurationMS: r.DurationMS, Fingerprint: rep.Fingerprint}
+		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, Origin: OriginAmbit, State: state, Reason: why, NodeID: rep.NodeID, By: by, Command: r.Command, DurationMS: r.DurationMS, Fingerprint: rep.Fingerprint}
 		idx.applyReportStamp(&rec, rep)
 		rec, err := idx.appendLedgerLocked(rec)
 		if err != nil {
@@ -1074,7 +1128,7 @@ func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by st
 		}
 	}
 	status := result
-	rec := LedgerRecord{Kind: LedgerObservation, Source: ObsEdge, NodeID: dep, From: dependent, To: dep, By: by, Command: strings.Join(cmds, "; "), Fingerprint: rep.Fingerprint}
+	rec := LedgerRecord{Kind: LedgerObservation, Source: ObsEdge, Origin: OriginAmbit, NodeID: dep, From: dependent, To: dep, By: by, Command: strings.Join(cmds, "; "), Fingerprint: rep.Fingerprint}
 	var why string
 	for _, r := range rep.Results {
 		if r.Status == status && r.Reason != "" {
