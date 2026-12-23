@@ -101,6 +101,8 @@ func nextSteps(m *core.Method, stage string) []string {
 	}
 	if m.Check.IncludeDrift {
 		steps = append(steps, "check_model includes check_drift output by default for this method; use it to find unowned files and overlapping globs. Drift reads files git can see (tracked, plus untracked and not gitignored); pass node_id to limit it to one node and worktree to read a git worktree. Files no node should own (generated, lockfiles, tooling) are excluded with globs in the drift_ignore array of .arch/config.json (or `ambit config drift-ignore add <glob>`).")
+	} else {
+		steps = append(steps, "check_drift finds files no node owns. Files no node should own (generated, lockfiles, tooling) are excluded with globs in the drift_ignore array of .arch/config.json (or `ambit config drift-ignore add <glob>`).")
 	}
 	if len(m.Stages) > 0 {
 		steps = append(steps, "The stage is set by a human only; no tool changes it.")

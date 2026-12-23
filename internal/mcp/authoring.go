@@ -38,11 +38,14 @@ type seedModelIn struct {
 }
 
 type seedNodeIn struct {
-	ID             string   `json:"id,omitempty"`
-	Name           string   `json:"name" jsonschema:"required"`
-	Type           string   `json:"type" jsonschema:"required"`
-	ParentID       string   `json:"parent_id,omitempty"`
-	RelationshipID string   `json:"relationship_id,omitempty"`
+	ID             string `json:"id,omitempty"`
+	Name           string `json:"name" jsonschema:"required"`
+	Type           string `json:"type" jsonschema:"required"`
+	ParentID       string `json:"parent_id,omitempty"`
+	RelationshipID string `json:"relationship_id,omitempty"`
+	// Status is accepted only to refuse it with a useful message: new nodes always start
+	// as planned (a node's status is set with update_node_status once it has evidence).
+	Status         string   `json:"status,omitempty"`
 	Implementation []string `json:"implementation,omitempty"`
 	Scope          []string `json:"scope,omitempty"`
 	Protected      bool     `json:"protected,omitempty"`
@@ -94,6 +97,9 @@ func (e *toolEnv) handleSeedModel(ctx context.Context, _ *sdkmcp.CallToolRequest
 	defaultParent := core.NodeID(in.ParentID)
 	var ops []core.StageOp
 	for _, n := range in.Nodes {
+		if n.Status != "" {
+			return toolErr(fmt.Errorf("%w: node %q sets status %q: new nodes always start as planned; create the node, then change its status with update_node_status", core.ErrBadOperation, n.Name, n.Status))
+		}
 		parent := core.NodeID(n.ParentID)
 		if parent == "" && defaultParent != "" && n.RelationshipID == "" {
 			parent = defaultParent

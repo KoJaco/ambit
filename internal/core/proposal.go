@@ -625,7 +625,7 @@ func (idx *Index) stageCreate(in StageOp, nodes map[NodeID]*Node, material map[N
 			}
 		}
 		if !found {
-			return operation{}, nil, fmt.Errorf("%w: %q", ErrRelationshipNotFound, in.Create.RelationshipID)
+			return operation{}, nil, fmt.Errorf("%w: %q (relationship_id on a new node places it inside an existing edge; to connect two nodes use set_relationship, or omit relationship_id)", ErrRelationshipNotFound, in.Create.RelationshipID)
 		}
 	}
 	if _, ok := material[id]; ok {
