@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
-import { getBuildOrder, getFindings, postLedger, putGate, updateNode, type AgentClosedFinding, type BuildOrder, type LedgerDecision, type LedgerFinding } from "../api";
-import { CircleHelpIcon, EyeIcon, FileWarningIcon, KeyRoundIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
-import { agentFindings, agentPrompt, blockingText, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone, type InboxRow } from "../inbox";
+import { acceptAll, getFindings, getInbox, postLedger, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
+import { CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "../inbox";
 import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
 import { RefreshButton } from "./refresh-button";
@@ -16,6 +16,8 @@ const KIND_ICON: Record<InboxRow["kind"], LucideIcon> = {
     review: EyeIcon,
     sync: FileWarningIcon,
     gate: KeyRoundIcon,
+    owner: MessageCircleQuestionIcon,
+    proposal: GitPullRequestIcon,
 };
 
 // The human inbox: everything waiting on a person, most blocking first, with the action in place.
@@ -33,11 +35,7 @@ export function InboxSheet({
     const [agentClosed, setAgentClosed] = useState<AgentClosedFinding[]>([]);
     const [copied, setCopied] = useState("");
     const closeRef = useRef<HTMLButtonElement>(null);
-    const [plan, setPlan] = useState<BuildOrder | null>(null);
-    const [findings, setFindings] = useState<LedgerFinding[]>([]);
-    const [decisions, setDecisions] = useState<LedgerDecision[]>([]);
-    const [doneBlockers, setDoneBlockers] = useState<Record<string, string[]>>({});
-    const [textStale, setTextStale] = useState<Record<string, string[]>>({});
+    const [all, setAll] = useState<InboxRow[]>([]);
     // Rows with an action in flight (buttons are disabled so a double click cannot append twice),
     // and rows whose done was refused by the gate (the only ones offered an override reason).
     const [pending, setPending] = useState<Set<string>>(new Set());
@@ -52,15 +50,11 @@ export function InboxSheet({
     const [drafts, setDrafts] = useState<Record<string, string>>({});
 
     const load = useCallback((signal: AbortSignal) => {
-        return Promise.all([getBuildOrder(undefined, signal), getFindings(signal)])
-            .then(([p, f]) => {
+        return Promise.all([getInbox({}, signal), getFindings(signal)])
+            .then(([inbox, f]) => {
                 if (signal.aborted) return;
-                setPlan(p);
-                setFindings(f.findings);
-                setDecisions(f.decisions);
+                setAll(inbox.rows);
                 setAgentClosed(f.agent_closed ?? []);
-                setDoneBlockers(f.done_blockers ?? {});
-                setTextStale(f.text_stale ?? {});
                 setError("");
                 setLoading(false);
             })
@@ -77,9 +71,9 @@ export function InboxSheet({
         return () => ac.abort();
     }, [load, version, reload]);
 
-    const rows = buildInbox({ plan, findings, decisions, doneBlockers, textStale });
+    const rows = humanRows(all);
     const ready = readyToMarkDone(rows);
-    const withAgent = agentFindings(findings);
+    const withAgent = agentRows(all);
 
     async function copyPrompt(f: LedgerFinding) {
         try {
@@ -116,7 +110,7 @@ export function InboxSheet({
 
     function markDone(row: InboxRow) {
         const override = drafts[row.key]?.trim();
-        void act(row.key, () => updateNode(row.nodeId, { status: "done", ...(override ? { override } : {}) }));
+        void act(row.key, () => updateNode(row.node_id ?? "", { status: "done", ...(override ? { override } : {}) }));
     }
 
     const [bulkBusy, setBulkBusy] = useState(false);
@@ -133,8 +127,12 @@ export function InboxSheet({
     }
 
     function renderRow(row: InboxRow) {
-        const label = labelWithId(row.nodeName, row.nodeId);
-        const blocking = blockingText(row.blocks);
+        const nodeId = row.node_id ?? "";
+        const label = labelWithId(row.node_name, nodeId);
+        const blocking = blockingText(row.blocks_count);
+        const finding = row.finding;
+        const decision = row.decision;
+        const blockers = row.blockers ?? [];
         const draft = drafts[row.key] ?? "";
         const setDraft = (v: string) => setDrafts((d) => ({ ...d, [row.key]: v }));
         const err = rowError[row.key];
@@ -147,36 +145,43 @@ export function InboxSheet({
                 <KindIcon aria-hidden className="absolute top-3 right-3 size-4 text-muted-foreground" />
                 {blocking ? <p className="mb-1 text-xs font-semibold">{blocking.charAt(0).toUpperCase() + blocking.slice(1)}</p> : null}
                 <p id={headingId} className="break-words font-medium">
-                    {row.kind === "finding" ? `Finding [${row.finding.severity}] on ${label}` : null}
+                    {row.kind === "finding" ? `Finding [${row.severity}] on ${label}` : null}
+                    {row.kind === "owner" ? `An agent needs you: finding [${row.severity}] on ${label}` : null}
                     {row.kind === "decision" ? `Decision for ${label}` : null}
                     {row.kind === "review" ? `Needs review: ${label}` : null}
-                    {row.kind === "gate" ? `Gate (${row.gateKind}) on ${label}` : null}
+                    {row.kind === "gate" ? `Gate (${row.gate?.kind}) on ${label}` : null}
                     {row.kind === "sync" ? `Text out of date: ${label}` : null}
+                    {row.kind === "proposal" ? `Proposal ${row.key}` : null}
                 </p>
-                {row.kind === "finding" ? (
+                {(row.kind === "finding" || row.kind === "owner") && finding ? (
                     <>
-                        <p className="mt-1 break-words text-muted-foreground">{row.finding.text}</p>
-                        {row.finding.location ? <p className="text-xs text-muted-foreground">{row.finding.location}</p> : null}
+                        <p className="mt-1 break-words text-muted-foreground">{finding.text}</p>
+                        {finding.location ? <p className="text-xs text-muted-foreground">{finding.location}</p> : null}
+                        {row.kind === "owner" ? (
+                            <p className="mt-1 break-words text-sm">
+                                <span className="font-medium">The agent says:</span> {row.reason || "(no reason given)"}
+                            </p>
+                        ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <button type="button" aria-label={`Mark finding resolved on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "resolved", by: "ui" }))}>
+                            <button type="button" aria-label={`Mark finding resolved on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "resolved", by: "ui" }))}>
                                 Mark resolved
                             </button>
-                            <button type="button" aria-label={`Ask agent to resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "open", assignee: "agent", by: "ui" }))}>
-                                Ask agent to resolve
+                            <button type="button" aria-label={`Ask agent to resolve finding on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "open", assignee: "agent", by: "ui" }))}>
+                                {row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"}
                             </button>
                             <input aria-label={`Reason to waive finding on ${label}`} className={inputClass} placeholder="Reason to waive" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                            <button type="button" aria-label={`Waive finding on ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: row.finding.id, status: "waived", reason: draft.trim(), by: "ui" }))}>
+                            <button type="button" aria-label={`Waive finding on ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "waived", reason: draft.trim(), by: "ui" }))}>
                                 Waive
                             </button>
                         </div>
                     </>
                 ) : null}
-                {row.kind === "decision" ? (
+                {row.kind === "decision" && decision ? (
                     <>
-                        <p className="mt-1 break-words text-muted-foreground">{row.decision.question}</p>
+                        <p className="mt-1 break-words text-muted-foreground">{decision.question}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input aria-label={`Answer for ${label}`} className={inputClass} placeholder="Your answer" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                            <button type="button" aria-label={`Answer decision for ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "decision_answer", ref: row.decision.id, answer: draft.trim(), by: "ui" }))}>
+                            <button type="button" aria-label={`Answer decision for ${label}`} className={sheetButtonClass} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "decision_answer", ref: decision.id, answer: draft.trim(), by: "ui" }))}>
                                 Answer
                             </button>
                         </div>
@@ -184,14 +189,14 @@ export function InboxSheet({
                 ) : null}
                 {row.kind === "sync" ? (
                     <p className="mt-1 break-words text-muted-foreground">
-                        A recorded finding or decision (ledger {row.recordIds.join(", ")}) says this node&apos;s spec or contract must change. It clears when the text is edited. Agents are warned not to trust it until then.
+                        A recorded finding or decision (ledger {(row.record_ids ?? []).join(", ")}) says this node&apos;s spec or contract must change. It clears when the text is edited. Agents are warned not to trust it until then.
                     </p>
                 ) : null}
-                {row.kind === "gate" ? (
+                {row.kind === "gate" && row.gate ? (
                     <>
-                        {row.note ? <p className="mt-1 break-words text-muted-foreground">{row.note}</p> : null}
+                        {row.gate.note ? <p className="mt-1 break-words text-muted-foreground">{row.gate.note}</p> : null}
                         <div className="mt-2">
-                            <button type="button" aria-label={`Mark ${row.gateKind} gate done on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => putGate(row.nodeId, row.gateIndex, true))}>
+                            <button type="button" aria-label={`Mark ${row.gate.kind} gate done on ${label}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => putGate(nodeId, row.gate?.index ?? 0, true))}>
                                 Mark done
                             </button>
                         </div>
@@ -199,23 +204,23 @@ export function InboxSheet({
                 ) : null}
                 {row.kind === "review" ? (
                     <>
-                        {row.blockers.length > 0 && !refusal ? (
+                        {blockers.length > 0 && !refusal ? (
                             <Notice tone="warning" title="Done is blocked">
                                 <ul className="list-disc pl-4">
-                                    {row.blockers.map((b) => (
+                                    {blockers.map((b) => (
                                         <li key={b}>{b}</li>
                                     ))}
                                 </ul>
                             </Notice>
                         ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            {row.blockers.some((b) => b.startsWith("review is required")) ? (
+                            {blockers.some((b) => b.startsWith("review is required")) ? (
                                 <button
                                     type="button"
                                     aria-label={`Approve ${label}`}
                                     disabled={busy}
                                     className={sheetButtonClass}
-                                    onClick={() => void act(row.key, () => postLedger({ kind: "review", node_id: row.nodeId, verdict: "approve", by: "ui" }))}
+                                    onClick={() => void act(row.key, () => postLedger({ kind: "review", node_id: nodeId, verdict: "approve", by: "ui" }))}
                                 >
                                     Approve
                                 </button>
@@ -231,6 +236,23 @@ export function InboxSheet({
                                 onClick={() => markDone(row)}
                             >
                                 {refused.has(row.key) ? "Mark done with override" : "Mark done"}
+                            </button>
+                        </div>
+                    </>
+                ) : null}
+                {row.kind === "proposal" && row.proposal ? (
+                    <>
+                        <p className="mt-1 break-words text-muted-foreground">{row.text}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                            {[row.proposal.source, row.at ? `staged ${ageText(row.at)} (${row.at})` : "", `${row.proposal.operations?.length ?? 0} operation${(row.proposal.operations?.length ?? 0) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
+                        </p>
+                        {(row.node_ids ?? []).length > 0 ? <p className="mt-1 break-words text-xs text-muted-foreground">Touches {(row.node_ids ?? []).join(", ")}</p> : null}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button type="button" aria-label={`Accept proposal ${row.key}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => acceptAll(row.key))}>
+                                Accept all
+                            </button>
+                            <button type="button" aria-label={`Reject proposal ${row.key}`} disabled={busy} className={sheetButtonClass} onClick={() => void act(row.key, () => rejectAll(row.key))}>
+                                Reject
                             </button>
                         </div>
                     </>
@@ -290,8 +312,9 @@ export function InboxSheet({
                         </h3>
                         <p className="mt-1 text-xs text-muted-foreground">ambit cannot message an agent. It sees the request when it next reads the node; copy the prompt to ask it now.</p>
                         <ul className="mt-2 flex flex-col gap-3">
-                            {withAgent.map((f) => {
-                                const label = f.node_id ?? "";
+                            {withAgent.map((r) => {
+                                const f = r.finding as LedgerFinding;
+                                const label = labelWithId(r.node_name, r.node_id);
                                 return (
                                     <li key={f.id} className={`${sheetCardClass} p-3`}>
                                         <p className="font-medium">
