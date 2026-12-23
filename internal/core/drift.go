@@ -165,6 +165,7 @@ func DriftWith(idx *Index, opts DriftOptions) (DriftReport, error) {
 	}
 	snap := &Index{Order: append([]NodeID(nil), idx.Order...), Nodes: make(map[NodeID]*Node, len(idx.Nodes))}
 	snap.DriftIgnore = append([]string(nil), idx.DriftIgnore...)
+	snap.SharedPaths = append([]string(nil), idx.SharedPaths...)
 	snap.Scope = idx.scopeLocked()
 	snap.Parts = clonePartList(idx.Parts)
 	if opts.Part != "" {
@@ -223,7 +224,7 @@ func driftLocked(idx *Index, files []string, only NodeID, part string) (DriftRep
 		}
 		switch {
 		case len(owners) == 0:
-			if only != "" {
+			if only != "" || idx.isSharedPathLocked(path) {
 				break
 			}
 			if (idx.Scope == ScopePartial || part != "") && !inUnownedScope(idx, part, path) {

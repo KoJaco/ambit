@@ -99,6 +99,11 @@ func (idx *Index) scopeViolations(id NodeID, files []string) (violations []DoneV
 	}
 	notes := idx.changeNotesFor(id)
 	for _, r := range results {
+		if r.Kind == KindShared {
+			// A declared shared file: touching it is recorded, not a violation, and needs no note.
+			warnings = append(warnings, fmt.Sprintf("%s is a shared file (shared_paths); touching it is recorded, not a violation", r.Path))
+			continue
+		}
 		if r.Kind != KindViolation {
 			continue
 		}
@@ -216,6 +221,9 @@ func (idx *Index) ownedByAnyNode(p string) bool {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 	p = toSlash(p)
+	if idx.isSharedPathLocked(p) {
+		return true
+	}
 	for _, id := range idx.Order {
 		n := idx.Nodes[id]
 		if n == nil {
@@ -230,12 +238,34 @@ func (idx *Index) ownedByAnyNode(p string) bool {
 	return false
 }
 
+// SharedOwner is the owner name reported for a file that matches config shared_paths.
+const SharedOwner NodeID = "_shared"
+
+func (idx *Index) isSharedPath(p string) bool {
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	return idx.isSharedPathLocked(p)
+}
+
+func (idx *Index) isSharedPathLocked(p string) bool {
+	p = toSlash(p)
+	for _, g := range idx.SharedPaths {
+		if ok, err := doublestar.Match(toSlash(g), p); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
 // sharedOwnerOf returns the shared node (takes the lock itself: do not call it with idx.mu
 // held), the one with shared: true, whose implementation globs match p, or "".
 func (idx *Index) sharedOwnerOf(p string) NodeID {
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 	p = toSlash(p)
+	if idx.isSharedPathLocked(p) {
+		return SharedOwner
+	}
 	for _, id := range idx.Order {
 		n := idx.Nodes[id]
 		if n == nil || !n.Shared {

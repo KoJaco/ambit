@@ -32,8 +32,8 @@ func TestMCPListsToolsOverStdio(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Tools) != 39 {
-		t.Fatalf("tools %d (want 39)", len(res.Tools))
+	if len(res.Tools) != 42 {
+		t.Fatalf("tools %d (want 42)", len(res.Tools))
 	}
 }
 

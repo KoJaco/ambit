@@ -235,3 +235,10 @@ requires an ADR or a spec change, not a quiet task.
 - [x] **31.2** `ambit mcp --node`, scoped tool set and node guards; `record_claim`, `record_observation`, `record_report`, `promote_record`.
 - [x] **31.3** `ambit mcp-config`, brief export tools section, `POST /ledger/promote`, inbox `report` row.
 - [x] **31.4** UI: self-reported badge, Reports with Promote, inbox report row.
+
+## Stage 32: change requests, shared files, contract state
+- [x] **32.1** `change_request` / `request_status`, readiness line, brief, build order, inbox, MCP tools.
+- [x] **32.2** `shared_paths`, `ambit config shared-path add`, `shared` scope kind, drift ownership.
+- [x] **32.3** `contract_confirm`, derived contract state, `confirm_contract`.
+- [x] **32.4** `caused_by` on proposals, amendment records on accept.
+- [x] **32.5** UI: requests, contract line, shared files, cause chip.

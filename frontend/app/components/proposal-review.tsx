@@ -805,6 +805,9 @@ export function ProposalReview({
                                                         )}
                                                     />
                                                 ) : null}
+                                                {proposal.caused_by ? (
+                                                    <Chip>answers {proposal.caused_by}</Chip>
+                                                ) : null}
                                                 {/* Id and age wrap together, never leaving a lone separator. */}
                                                 <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
                                                     <code

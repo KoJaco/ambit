@@ -183,3 +183,53 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	}
 	return string(out)
 }
+
+func TestChangeRequestsOverMCP(t *testing.T) {
+	scoped, _, dir := scopedFixture(t, "a", "")
+	toolFails(t, scoped, "file_change_request", map[string]any{"from_node": "b", "to_node": "a", "text": "x"}, "confined to node")
+	toolFails(t, scoped, "file_change_request", map[string]any{"to_node": "a", "text": "x"}, "two different")
+	out := callTool(t, scoped, "file_change_request", map[string]any{"to_node": "b", "text": "export Sign", "blocks_source": true})
+	rec := out["record"].(map[string]any)
+	id := rec["id"].(string)
+	if rec["from"] != "a" || rec["to"] != "b" || rec["actor"] != "agent-a" {
+		t.Fatalf("%v", rec)
+	}
+	// The filer cannot accept or finish its own request.
+	toolFails(t, scoped, "resolve_change_request", map[string]any{"request_id": id, "status": "accepted"}, "architect")
+	toolFails(t, scoped, "resolve_change_request", map[string]any{"request_id": id, "status": "done"}, "only the node asked")
+
+	idx, err := core.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(node, role string) *sdkmcp.ClientSession {
+		srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "ambit", Version: "v1"}, nil)
+		registerTools(srv, &toolEnv{idx: idx, dir: dir, role: role, node: node})
+		t1, t2 := sdkmcp.NewInMemoryTransports()
+		if _, err := srv.Connect(context.Background(), t1, nil); err != nil {
+			t.Fatal(err)
+		}
+		s, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "v1"}, nil).Connect(context.Background(), t2, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	arch := mk("", RoleArchitect)
+	toolFails(t, arch, "resolve_change_request", map[string]any{"request_id": id, "status": "declined"}, "reason")
+	callTool(t, arch, "resolve_change_request", map[string]any{"request_id": id, "status": "accepted"})
+	callTool(t, mk("b", ""), "resolve_change_request", map[string]any{"request_id": id, "status": "done"})
+	toolFails(t, arch, "resolve_change_request", map[string]any{"request_id": id, "status": "declined", "reason": "late"}, "already done")
+}
+
+func TestConfirmContractIsScoped(t *testing.T) {
+	s, _, dir := scopedFixture(t, "a", "")
+	head := strings.TrimSpace(runGit(t, dir, "rev-parse", "HEAD"))
+	toolFails(t, s, "confirm_contract", map[string]any{"node_id": "b", "commit": head}, "confined to node")
+	out := callTool(t, s, "confirm_contract", map[string]any{"commit": head})
+	rec := out["record"].(map[string]any)
+	if rec["kind"] != "contract_confirm" || rec["node_id"] != "a" || rec["artifact"] == "" {
+		t.Fatalf("%v", rec)
+	}
+}

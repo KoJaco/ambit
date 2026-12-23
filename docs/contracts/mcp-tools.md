@@ -642,6 +642,14 @@ and `promote_record` are not registered. The scope is a label, not authenticatio
 - `record_report(node_id?, title, text, milestone?)`: a markdown body up to 64 KB for the node.
 - `promote_record(record_id, path)`: `--role architect`, unscoped only. Writes the report to a deliverable path of its node and appends a `promotion` record.
 
+#### Requests and contract confirmation (stage 32)
+
+- `file_change_request(from_node?, to_node, text, paths?, blocks_source?)`: ask another node for a change. A scoped session files only as its own node. Advisory unless `blocks_source`.
+- `resolve_change_request(request_id, status, reason?, commit?)`: `accepted` or `declined` (reason required) by an architect session; `done` by the node asked or an architect. Declined and done are final.
+- `confirm_contract(node_id?, commit)`: ambit stamps the contract hash. The contract is `intended` until confirmed, `stale` when scope files change after the commit (a warning).
+- Every authoring tool takes an optional `caused_by` (a decision, decision answer or finding id): accepting the proposal appends an `amendment` for each node it changed.
+- `list_inbox` rows gain kind `request`; build order items gain `requests_open` and `requested_by`.
+
 #### `list_inbox(assignee?, node_id?)`
 
 Direct, read-only. What is waiting on someone, most blocking first: `{rows: [{kind, key, node_id,

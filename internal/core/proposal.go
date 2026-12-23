@@ -98,6 +98,10 @@ type StageInput struct {
 	// DependsOnProposal names a pending proposal whose result this one is validated
 	// against. Accepting this proposal is refused while that one is still pending.
 	DependsOnProposal string
+	// CausedBy names the decision, decision answer or finding this change answers. Accepting the
+	// proposal appends an amendment record for each node it changed, so the model change can be
+	// traced to its cause.
+	CausedBy string
 }
 
 // ProposalSummary is one proposal as listed, with staleness computed at read time.
@@ -109,6 +113,7 @@ type ProposalSummary struct {
 	ChangeSet string `json:"change_set,omitempty"`
 	// DependsOnProposal is a pending proposal this one was validated against.
 	DependsOnProposal string      `json:"depends_on_proposal,omitempty"`
+	CausedBy          string      `json:"caused_by,omitempty"`
 	Unreadable        bool        `json:"unreadable"`
 	Error             string      `json:"error,omitempty"`
 	Operations        []OpSummary `json:"operations,omitempty"`
@@ -135,6 +140,7 @@ type ProposalDiff struct {
 	ChangeSet string `json:"change_set,omitempty"`
 	// DependsOnProposal is a pending proposal this one was validated against.
 	DependsOnProposal string   `json:"depends_on_proposal,omitempty"`
+	CausedBy          string   `json:"caused_by,omitempty"`
 	Operations        []OpDiff `json:"operations"`
 }
 
@@ -250,6 +256,7 @@ type manifest struct {
 	Restaged bool `json:"restaged,omitempty"`
 	// DependsOnProposal is a proposal this one was staged against; see StageInput.
 	DependsOnProposal string      `json:"depends_on_proposal,omitempty"`
+	CausedBy          string      `json:"caused_by,omitempty"`
 	Operations        []operation `json:"operations"`
 }
 
@@ -361,6 +368,12 @@ func (idx *Index) stageLocked(in StageInput) (string, error) {
 		superseded = &m
 		idx.staging.skipPending[in.Supersedes] = true
 	}
+	if in.CausedBy != "" {
+		ref, err := idx.findLedgerLocked(in.CausedBy)
+		if err != nil || (ref.Kind != LedgerDecision && ref.Kind != LedgerDecisionAnswer && ref.Kind != LedgerFinding) {
+			return "", fmt.Errorf("%w: caused_by %q must be an existing decision, decision_answer or finding record", ErrBadOperation, in.CausedBy)
+		}
+	}
 	if in.DependsOnProposal != "" {
 		m, err := idx.loadReadable(in.DependsOnProposal)
 		if err != nil {
@@ -417,6 +430,7 @@ func (idx *Index) stageLocked(in StageInput) (string, error) {
 		ChangeSet:         in.ChangeSet,
 		Origin:            in.Origin,
 		DependsOnProposal: in.DependsOnProposal,
+		CausedBy:          in.CausedBy,
 		Operations:        ops,
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "nodes"), 0o755); err != nil {
@@ -1142,6 +1156,7 @@ func (idx *Index) ProposalDiff(id string) (*ProposalDiff, error) {
 		Summary:           m.Summary,
 		ChangeSet:         m.ChangeSet,
 		DependsOnProposal: m.DependsOnProposal,
+		CausedBy:          m.CausedBy,
 		Operations:        make([]OpDiff, len(m.Operations)),
 	}
 	for i, op := range m.Operations {
@@ -1186,7 +1201,11 @@ func (idx *Index) AcceptOperation(id string, index int, confirmStale bool) error
 	if err := idx.applyOp(id, op); err != nil {
 		return err
 	}
-	return idx.finishOp(&m, index, opStatusAccepted)
+	if err := idx.finishOp(&m, index, opStatusAccepted); err != nil {
+		return err
+	}
+	idx.writeAmendmentsLocked(m, []int{index})
+	return nil
 }
 
 // RejectOperation marks one operation rejected and leaves the directory in place
@@ -1286,7 +1305,33 @@ func (idx *Index) acceptAllVerified(id string, verify func(i int, op operation) 
 			break
 		}
 	}
+	idx.writeAmendmentsLocked(m, result.Applied)
 	return result, nil
+}
+
+// writeAmendmentsLocked links the nodes an accepted proposal changed to what caused it. It runs
+// after the operations stuck (a rolled-back accept writes nothing); a node the proposal deleted
+// has nowhere to hold the record and is skipped.
+func (idx *Index) writeAmendmentsLocked(m manifest, applied []int) {
+	if m.CausedBy == "" {
+		return
+	}
+	done := map[NodeID]bool{}
+	for _, i := range applied {
+		if i < 0 || i >= len(m.Operations) {
+			continue
+		}
+		op := m.Operations[i]
+		id := NodeID(op.NodeID)
+		if op.NewID != "" {
+			id = NodeID(op.NewID)
+		}
+		if id == "" || done[id] || idx.Nodes[id] == nil {
+			continue
+		}
+		done[id] = true
+		_, _ = idx.appendLedgerLocked(LedgerRecord{Kind: LedgerAmendment, NodeID: id, Ref: m.CausedBy, Text: fmt.Sprintf("model changed by proposal %s (%s)", m.ProposalID, op.Op), By: "ambit"})
+	}
 }
 
 // modelSnapshot is the model on disk: index.json, every node file and the cached layouts.
@@ -2002,6 +2047,7 @@ func (idx *Index) inspect(id string) (ProposalSummary, manifest, error) {
 		Summary:           m.Summary,
 		ChangeSet:         m.ChangeSet,
 		DependsOnProposal: m.DependsOnProposal,
+		CausedBy:          m.CausedBy,
 		Operations:        make([]OpSummary, len(m.Operations)),
 	}
 	for i, op := range m.Operations {

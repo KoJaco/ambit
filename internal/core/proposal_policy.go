@@ -39,6 +39,8 @@ type PolicyInfo struct {
 	// ArchitectMayMarkDone is done_policy.architect_may_mark_done, shown read-only: it is set
 	// with `ambit config done-policy`, not from the UI.
 	ArchitectMayMarkDone bool `json:"architect_may_mark_done"`
+	// SharedPaths is config shared_paths, shown read-only: set with `ambit config shared-path add`.
+	SharedPaths []string `json:"shared_paths"`
 }
 
 // BuildStage is the only stage in which auto-accept is effective.
@@ -65,7 +67,7 @@ func (idx *Index) ProposalPolicyInfo() PolicyInfo {
 }
 
 func (idx *Index) policyInfoLocked() PolicyInfo {
-	info := PolicyInfo{AutoAccept: idx.ProposalPolicy.AutoAccept, Stage: idx.effectiveStageLocked(), ArchitectMayMarkDone: idx.DonePolicy.ArchitectMayMarkDone}
+	info := PolicyInfo{AutoAccept: idx.ProposalPolicy.AutoAccept, Stage: idx.effectiveStageLocked(), ArchitectMayMarkDone: idx.DonePolicy.ArchitectMayMarkDone, SharedPaths: append([]string{}, idx.SharedPaths...)}
 	switch {
 	case !info.AutoAccept:
 		info.Reason = "auto_accept is off"

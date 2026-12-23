@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LedgerRecord, LedgerSummary } from "./api";
-import { actorLabel, reportsOf, selfReportedNote, LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "./evidence";
+import { contractNote, requestIsClosed, requestsOf, actorLabel, reportsOf, selfReportedNote, LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "./evidence";
 
 const base: LedgerSummary = { node_id: "n", open_findings: [], open_decisions: [], approved: false, latest_verify: [], verify_state: "not_configured", overrides: 0 };
 
@@ -67,5 +67,26 @@ describe("stage 31 labels", () => {
         expect(out.map((v) => v.record.id)).toEqual(["r2", "r1"]);
         expect(out[1].promotedTo).toBe("docs/a.md");
         expect(out[0].promotedTo).toBeUndefined();
+    });
+});
+
+describe("stage 32 helpers", () => {
+    it("folds request status into the request", () => {
+        const recs = [
+            { id: "q1", kind: "change_request", at: "1", from: "a", to: "b", text: "export Sign", blocks_source: true },
+            { id: "s1", kind: "request_status", at: "2", ref: "q1", status: "accepted" },
+            { id: "s2", kind: "request_status", at: "3", ref: "q1", status: "done", commit: "abc1234" },
+            { id: "q2", kind: "change_request", at: "4", from: "a", to: "b", text: "other" },
+        ] as LedgerRecord[];
+        const out = requestsOf(recs);
+        expect(out.map((v) => [v.id, v.status])).toEqual([["q1", "done"], ["q2", "open"]]);
+        expect(out[0].commit).toBe("abc1234");
+        expect(requestIsClosed(out[0])).toBe(true);
+        expect(requestIsClosed(out[1])).toBe(false);
+    });
+    it("words the contract state", () => {
+        expect(contractNote({ detail: "intended" })).toBe("intended, not yet in code");
+        expect(contractNote({ detail: "confirmed", commit: "0123456789" })).toBe("confirmed in code at 0123456");
+        expect(contractNote({ detail: "confirmed", commit: "0123456789", stale: true })).toMatch(/changed since/);
     });
 });

@@ -15,6 +15,9 @@ const ledgerUsage = `usage: ambit ledger post --kind verify_run --node ID --comm
        ambit ledger post --kind claim --node ID --text TEXT [--paths a,b] [--commit SHA]
        ambit ledger post --kind merge --node ID --commit SHA [--branch NAME] [--observation-ids a,b]   (runs repo_verify from config at the commit when no ids are given)
        ambit ledger post --kind amendment --node ID --ref RECORD_ID --text TEXT
+       ambit ledger post --kind contract_confirm --node ID --commit SHA
+       ambit ledger post --kind change_request --from ID --to ID --text TEXT [--paths a,b]
+       ambit ledger post --kind request_status --ref REQUEST_ID --status accepted|declined|done [--reason TEXT] [--commit SHA]
        ambit ledger post --kind acknowledge --ref RECORD_ID --reason TEXT
        ambit ledger observe --source scope|deliverables|drift --node ID [--base REF] [--worktree PATH] [--by WHO]
        ambit ledger list [--node ID]
@@ -29,7 +32,7 @@ func cmdLedger(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, ledgerUsage)
 		return 1
 	}
-	known := map[string]bool{"kind": true, "node": true, "command": true, "result": true, "commit": true, "by": true, "severity": true, "text": true, "location": true, "verdict": true,
+	known := map[string]bool{"kind": true, "node": true, "from": true, "to": true, "status": true, "command": true, "result": true, "commit": true, "by": true, "severity": true, "text": true, "location": true, "verdict": true,
 		"source": true, "state": true, "reason": true, "range": true, "artifact": true, "paths": true, "branch": true, "observation-ids": true, "ref": true,
 		"actor": true, "role": true, "milestone": true, "base": true, "worktree": true}
 	flags := map[string]string{}
@@ -114,6 +117,13 @@ func cmdLedger(dir string, args []string, stdout, stderr io.Writer) int {
 			rec.Text, rec.Ref = flags["text"], flags["ref"]
 		case core.LedgerAcknowledge:
 			rec.Ref, rec.Reason = flags["ref"], flags["reason"]
+		case core.LedgerContractConfirm:
+			// The commit is the only input; ambit stamps the contract hash.
+		case core.LedgerChangeRequest:
+			rec.From, rec.To, rec.Text = core.NodeID(flags["from"]), core.NodeID(flags["to"]), flags["text"]
+			rec.Paths = splitList(flags["paths"])
+		case core.LedgerRequestStatus:
+			rec.Ref, rec.Status, rec.Reason = flags["ref"], flags["status"], flags["reason"]
 		case core.LedgerMerge:
 			rec.Branch = flags["branch"]
 			rec.ObservationIDs = splitList(flags["observation-ids"])

@@ -24,6 +24,8 @@ const (
 	LineTextSync     = "text_sync"
 	LineClaim        = "claim"
 	LineMerge        = "merge"
+	LineRequest      = "request"
+	LineContract     = "contract"
 )
 
 // ReadinessOptions selects what Readiness reads.
@@ -207,6 +209,8 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 				l.State = CheckFail
 			}
 			l.Detail, l.Reason = r.Verdict, firstLine(r.Text)
+		case LineContract:
+			l.State, l.Detail = CheckPass, ContractConfirmed
 		case LineClaim:
 			l.Reason = r.Text
 			l.State = CheckPass
@@ -311,6 +315,31 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	add(decisions)
 	if len(sum.TextStale) > 0 {
 		add(&ReadinessLine{Kind: LineTextSync, State: CheckFail, Reason: "the node's spec or contract disagrees with the design (" + strings.Join(sum.TextStale, ", ") + ")"})
+	}
+
+	// Change requests this node filed with blocks_source wait on someone else: unmet until done or
+	// declined. Advisory requests are not lines.
+	for _, v := range requestViews(all) {
+		if v.From != opts.NodeID || !v.BlocksSource {
+			continue
+		}
+		l := &ReadinessLine{Kind: LineRequest, Name: string(v.To), RecordID: v.ID, State: CheckPass, Detail: v.Status}
+		if !v.Closed() {
+			l.State, l.Reason = CheckFail, fmt.Sprintf("waiting on %s: %s (%s)", v.To, v.Text, v.Status)
+		} else if v.Status == RequestDeclined {
+			l.Detail = "declined: " + v.Reason
+		}
+		add(l)
+	}
+
+	// Contract state: intended until a confirm matching the current contract exists, then
+	// confirmed, and stale once files in scope change after it. A warning, never a gate.
+	if !n.Contract.IsEmpty() {
+		if rec := latestContractConfirm(all, opts.NodeID); rec != nil && rec.Artifact == idx.contractFingerprint(opts.NodeID, n.Contract) {
+			add(bound(LineContract, "", *rec, scope))
+		} else {
+			add(&ReadinessLine{Kind: LineContract, State: CheckPass, Detail: ContractIntended, Reason: "the contract is intended, not yet confirmed in code (confirm_contract)"})
+		}
 	}
 
 	// The latest claim and merge.

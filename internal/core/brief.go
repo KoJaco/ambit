@@ -80,6 +80,7 @@ func (idx *Index) Brief(id NodeID) (string, error) {
 	}
 
 	idx.writeLedgerSection(&b, id)
+	idx.writeRequestsSection(&b, id)
 
 	allowed := EffectiveScope(n)
 	fmt.Fprintf(&b, "You may modify only files matching these globs:\n")
@@ -139,7 +140,7 @@ func (idx *Index) Brief(id NodeID) (string, error) {
 
 	idx.writeProjectRules(&b)
 	idx.writeInterfaces(&b, n)
-	writeOwnContract(&b, n)
+	writeOwnContract(&b, n, idx)
 	idx.writeBuildOrder(&b, n)
 
 	fmt.Fprintf(&b, "\nCall the check_scope tool with node_id %q periodically while you work, and again before you finish.\n", id)
@@ -298,12 +299,16 @@ func (idx *Index) nodeName(id NodeID) string {
 }
 
 // writeOwnContract prints the node's own contract in full (never truncated).
-func writeOwnContract(b *strings.Builder, n *Node) {
+func writeOwnContract(b *strings.Builder, n *Node, idx *Index) {
 	c := n.Contract
 	if c.IsEmpty() {
 		return
 	}
-	b.WriteString("\nYour node's contract (you must satisfy it):\n")
+	note := ""
+	if all, err := idx.readLedgerLocked(""); err == nil {
+		note = " " + idx.contractNote(n, all)
+	}
+	b.WriteString("\nYour node's contract (you must satisfy it)" + note + ":\n")
 	if p := strings.TrimSpace(c.Payloads); p != "" {
 		b.WriteString("  Payloads:\n")
 		b.WriteString(indentLines(p, "    "))
