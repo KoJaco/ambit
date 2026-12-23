@@ -270,3 +270,103 @@ func TestReadinessMilestonesUseTheirOwnGlobsAndTrailers(t *testing.T) {
 		t.Fatalf("the ui milestone's evidence is stale: %+v", l)
 	}
 }
+
+func TestReadinessLinesAreAgedAgainstTheFilesTheyLookAt(t *testing.T) {
+	idx, dir := ledgerNode(t, func(in *CreateInput) {
+		in.Scope = []string{"svc/**"}
+		in.Implementation = []string{"impl/**"}
+		in.NodeExtras = NodeExtras{Deliverables: []string{"docs/out.md"}}
+	})
+	head := commitFile(t, dir, "svc/a.go", "a", "a")
+	for _, src := range []string{ObsScope, ObsDeliverables, ObsDrift} {
+		if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerObservation, Source: src, State: CheckPass, NodeID: "svc", Commit: head}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commitFile(t, dir, "other/x.go", "x", "outside scope")
+	commitFile(t, dir, "docs/out.md", "x", "deliverable")
+	commitFile(t, dir, "impl/y.go", "y", "implementation")
+	rd, err := idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{LineScope, LineDeliverables, LineDrift} {
+		if l := lineOf(rd, k, ""); l == nil || !l.Staleness.Stale {
+			t.Fatalf("%s line is stale after a change it looks at: %+v", k, l)
+		}
+	}
+	// A change outside scope matters to the scope observation only.
+	idx2, dir2 := ledgerNode(t, func(in *CreateInput) { in.Scope = []string{"svc/**"} })
+	h2 := commitFile(t, dir2, "svc/a.go", "a", "a")
+	idx2.AppendLedger(LedgerRecord{Kind: LedgerObservation, Source: ObsDrift, State: CheckPass, NodeID: "svc", Commit: h2})
+	idx2.AppendLedger(LedgerRecord{Kind: LedgerObservation, Source: ObsScope, State: CheckPass, NodeID: "svc", Commit: h2})
+	commitFile(t, dir2, "other/x.go", "x", "outside scope")
+	rd2, _ := idx2.Readiness(ReadinessOptions{Root: dir2, NodeID: "svc"})
+	if l := lineOf(rd2, LineScope, ""); !l.Staleness.Stale {
+		t.Fatalf("an edit outside scope is what the scope check is about: %+v", l)
+	}
+	if l := lineOf(rd2, LineDrift, ""); l.Staleness.Stale {
+		t.Fatalf("drift on scope globs is not affected by other/: %+v", l)
+	}
+}
+
+func TestReadinessReAcknowledgeAfterTheScopeChangesAgain(t *testing.T) {
+	idx, dir := ledgerNode(t, func(in *CreateInput) { in.Scope = []string{"svc/**"}; in.Verify = []string{"true"} })
+	commitFile(t, dir, "svc/a.go", "a", "a")
+	rep, _ := RunVerify(contextBG(), idx, VerifyOptions{Root: dir, NodeID: "svc"})
+	recs, _ := idx.RecordVerifyRun(rep, "t")
+	commitFile(t, dir, "svc/b.go", "b", "b")
+	idx.AppendLedger(LedgerRecord{Kind: LedgerAcknowledge, Ref: recs[0].ID, Reason: "first"})
+	commitFile(t, dir, "svc/c.go", "c", "c")
+	rd, _ := idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	l := lineOf(rd, LineVerify, "true")
+	if !l.Staleness.Stale || l.Acknowledged == nil || l.Acknowledged.Reason != "first" {
+		t.Fatalf("stale again, with the earlier acknowledgement still shown: %+v", l)
+	}
+	idx.AppendLedger(LedgerRecord{Kind: LedgerAcknowledge, Ref: recs[0].ID, Reason: "second"})
+	rd, _ = idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	if l = lineOf(rd, LineVerify, "true"); l.Staleness.Stale || l.Acknowledged.Reason != "second" {
+		t.Fatalf("a second acknowledgement covers it: %+v", l)
+	}
+}
+
+func TestReadinessMilestoneReviewAndClaimLines(t *testing.T) {
+	idx, dir := ledgerNode(t, func(in *CreateInput) {
+		in.Scope = []string{"svc/**"}
+		in.NodeExtras = NodeExtras{Milestones: []Milestone{{ID: "api"}}}
+	})
+	commitFile(t, dir, "svc/a.go", "a", "a")
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerReview, NodeID: "svc", Verdict: VerdictBlocker, By: "r", Milestone: "api", Text: "no"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerClaim, NodeID: "svc", Text: "api done", Milestone: "api"}); err != nil {
+		t.Fatal(err)
+	}
+	rd, _ := idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	ms := rd.Milestones[0]
+	r := lineOf(Readiness{Lines: ms.Lines}, LineReview, "")
+	c := lineOf(Readiness{Lines: ms.Lines}, LineClaim, "")
+	if r == nil || r.State != CheckFail || c == nil || c.State != CheckNotConfigured {
+		t.Fatalf("a blocking review fails and a claim naming no paths examined nothing: %+v %+v", r, c)
+	}
+	if !strings.Contains(strings.Join(ms.Unmet, "\n"), "review") {
+		t.Fatalf("milestone lines reach the milestone's unmet: %v", ms.Unmet)
+	}
+}
+
+func TestClaimPathsAreCleaned(t *testing.T) {
+	idx, dir := ledgerNode(t, nil)
+	for _, bad := range []string{"../../etc/passwd", "/etc/passwd", "src/**"} {
+		if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerClaim, NodeID: "svc", Text: "x", Paths: []string{bad}}); !errors.Is(err, ErrLedger) {
+			t.Errorf("claim path %q must be rejected: %v", bad, err)
+		}
+	}
+	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerClaim, NodeID: "svc", Text: "x", Paths: []string{"./docs/a.md"}})
+	if err != nil || rec.Paths[0] != "docs/a.md" {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	rd, _ := idx.Readiness(ReadinessOptions{Root: dir, NodeID: "svc"})
+	if l := lineOf(rd, LineClaim, ""); l == nil || l.State != CheckFail || !strings.Contains(l.Reason, "docs/a.md") {
+		t.Fatalf("a claimed path that does not exist fails: %+v", l)
+	}
+}

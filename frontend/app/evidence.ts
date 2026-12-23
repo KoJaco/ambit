@@ -50,8 +50,14 @@ export function lineAgeNote(l: ReadinessLine): string {
     const parts: string[] = [];
     if (l.commit) parts.push(`at ${l.commit.slice(0, 7)}${l.dirty ? " (uncommitted changes)" : ""}`);
     if (l.stale) parts.push(`stale: ${l.stale_reason ?? "files changed since"}`);
+    else if (l.age_unknown) parts.push(`age unknown: ${l.stale_reason ?? "could not be judged"}`);
     else if (l.unbound) parts.push("no commit recorded, so its age is unknown");
-    if (l.acknowledged) parts.push(`acknowledged: ${l.acknowledged.reason}${l.acknowledged.by ? ` (${l.acknowledged.by})` : ""}`);
+    if (l.acknowledged) {
+        const who = l.acknowledged.by ? ` (${l.acknowledged.by})` : "";
+        // The server hides "stale" while an acknowledgement covers it, so both together mean the
+        // scope changed again after it was made.
+        parts.push(l.stale ? `earlier acknowledgement, scope changed since: ${l.acknowledged.reason}${who}` : `acknowledged: ${l.acknowledged.reason}${who}`);
+    }
     return parts.join(" · ");
 }
 
@@ -64,5 +70,5 @@ export function observedLines(r: Readiness | undefined): ReadinessLine[] {
 
 // A line can be acknowledged only for staleness: a failure or a missing line stays unmet.
 export function canAcknowledge(l: ReadinessLine): boolean {
-    return !!l.stale && !!l.record_id && !l.acknowledged;
+    return !!l.stale && !!l.record_id;
 }

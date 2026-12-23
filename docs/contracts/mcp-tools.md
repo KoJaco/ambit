@@ -508,8 +508,9 @@ in `config.json` or in a user method. The human UI and HTTP status control are n
 
 What the ledger says about a node right now, as evidence lines with no overall verdict
 (stage 29; it replaces `check_done`). Read-only: it runs nothing and records nothing. To create
-evidence call `run_verify`, `check_dependents` and `check_deliverables`, or post it with
-`ambit ledger observe --source scope|deliverables|drift`; then read this again.
+evidence, commit first, then call `run_verify` or `check_dependents`, or run
+`ambit ledger observe --source scope|deliverables|drift` (`check_deliverables` only reads and
+records nothing); then read this again.
 
 Result: `{node_id, head, attribution_range?, lines, unmet, done_blockers, may_set, milestones?,
 warnings}`.
@@ -522,10 +523,17 @@ warnings}`.
   milestone?, reason?, detail?, unbound?, stale?, stale_reason?, acknowledged?}`. `state` is the
   recorded observation state (`pass`, `fail`, `not_configured`, `not_runnable`) or `missing`
   when nobody recorded it.
-- **Staleness** is a warning, never a gate. A line is `stale` when a file matching the node's
-  scope (the milestone's own globs for milestone lines) changed after the line's `commit`,
-  counting committed, uncommitted and untracked files and ignoring whitespace-only and
-  blank-line-only edits (`git diff -w`); `stale_reason` names up to three paths. A line taken
+- **Staleness** is a warning, never a gate. A line is `stale` when a file it depends on changed
+  after the line's `commit`: for most lines the node's scope (the milestone's own globs for
+  milestone lines); for `scope` any file; for `deliverables` the scope plus the deliverable
+  paths; for `drift` the scope plus the implementation globs. Changes counted are
+  committed, uncommitted and untracked ones, ignoring whitespace-only and blank-line-only edits
+  (`git diff -w`; this also hides re-indentation in whitespace-significant files such as Python
+  or YAML); `stale_reason` names up to three paths. Evidence taken with uncommitted changes is
+  fresh while HEAD and the tree are exactly as they were; commit first, then record evidence on
+  the commit. When the age cannot be judged (the line has a commit but the node has no globs,
+  git failed or a glob does not parse) the line says `age_unknown` with the reason; this is
+  never shown as fresh. A line taken
   with uncommitted changes is also stale when the working tree differs now (`diff_hash`). A
   commit that is gone from history is stale. A line with no commit (a schema-1 `verify_run`)
   is `unbound`: its age is unknown. `acknowledged` shows an `acknowledge` record for the line;
@@ -533,10 +541,12 @@ warnings}`.
   made at. A failed, missing or not-runnable line is never hidden by an acknowledgement.
 - `unmet` lists, as sentences, the lines that are missing, failed, not runnable or stale and not
   acknowledged. It is a list of facts, not a verdict; ambit does not say the node is ready.
-- `done_blockers` is why `update_node_status` would refuse `done` now (the same strings the
-  gate gives). Stale evidence never blocks.
+- `done_blockers` is why the ledger would refuse `done` now (open blocker findings, open
+  decisions, a missing approving review, verify not passing: the strings `DoneBlockersFor`
+  gives). Stale evidence never blocks. `update_node_status` can also refuse for milestones, risk,
+  review policy and the project stage.
 - `may_set` is the completion policy's advice (`finish_status`, `agent_may_complete`,
-  `review_required`, `partial`, `reason`, `note`), computed by the code the gate uses.
+  `review_required`, `partial`, `reason`, `note`). It does not know the project stage.
 - `milestones` lists, for each milestone of the node, its attributed commits (those whose
   `Ambit-Milestone` trailer names it, found with `Ambit-Node`), its `scope` globs and the latest
   evidence recorded for it (observations and claims carry `milestone`).

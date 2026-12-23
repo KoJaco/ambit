@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getLedger, getReadiness, postLedger, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
 import { LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
 import { sheetButtonClass } from "./method-sheet";
@@ -51,15 +51,30 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
     const [reason, setReason] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
+    const [done, setDone] = useState(false);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const openRef = useRef<HTMLButtonElement>(null);
+    const rowRef = useRef<HTMLLIElement>(null);
     const note = lineAgeNote(line);
-    async function acknowledge() {
+    useEffect(() => {
+        if (open) inputRef.current?.focus();
+    }, [open]);
+    function close(returnFocus: boolean) {
+        setOpen(false);
+        if (returnFocus) requestAnimationFrame(() => openRef.current?.focus());
+    }
+    async function acknowledge(e: FormEvent) {
+        e.preventDefault();
+        if (!reason.trim()) return;
         setBusy(true);
         setErr("");
         try {
             await postLedger({ kind: "acknowledge", ref: line.record_id ?? "", reason: reason.trim(), by: "ui" });
             setOpen(false);
             setReason("");
+            setDone(true);
             onAcknowledged();
+            requestAnimationFrame(() => rowRef.current?.focus());
         } catch (e) {
             setErr(e instanceof Error ? e.message : "could not acknowledge");
         } finally {
@@ -67,36 +82,39 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
         }
     }
     return (
-        <li className="break-words text-xs">
+        <li ref={rowRef} tabIndex={-1} className="break-words text-xs outline-none focus-visible:outline-2 focus-visible:outline-ring">
             <span className="font-medium">{lineTitle(line)}</span>:{" "}
             <span className={lineStateClass(line.state, line.stale)}>{LINE_STATE_LABEL[line.state]}</span>
             {line.stale ? <span className="ml-1 rounded-full border border-destructive px-1.5 text-destructive">stale</span> : null}
             {note ? <span className="block text-muted-foreground">{note}</span> : null}
-            {line.reason && line.state !== "pass" ? <span className="block text-muted-foreground">{line.reason}</span> : null}
+            {line.reason ? <span className="block text-muted-foreground">{line.reason}</span> : null}
+            <span role="status" className="block text-muted-foreground">{done ? "Acknowledged. The warning stays hidden until the code in scope changes again." : ""}</span>
             {canAcknowledge(line) ? (
                 open ? (
-                    <span className="mt-1 flex flex-col gap-1">
+                    <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => void acknowledge(e)} onKeyDown={(e) => e.key === "Escape" && close(true)}>
                         <label className="text-muted-foreground">
                             Why is this still fine?
                             <input
+                                ref={inputRef}
                                 className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1 focus-visible:outline-2 focus-visible:outline-ring"
                                 value={reason}
                                 onChange={(e) => setReason(e.target.value)}
                                 maxLength={500}
+                                required
                             />
                         </label>
                         <span className="flex gap-2">
-                            <button type="button" className={sheetButtonClass} disabled={busy || !reason.trim()} onClick={() => void acknowledge()}>
+                            <button type="submit" className={sheetButtonClass} disabled={busy || !reason.trim()}>
                                 Acknowledge
                             </button>
-                            <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => setOpen(false)}>
+                            <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => close(true)}>
                                 Cancel
                             </button>
                         </span>
                         {err ? <span role="alert" className="text-destructive">{err}</span> : null}
-                    </span>
+                    </form>
                 ) : (
-                    <button type="button" aria-label={`Acknowledge stale ${lineTitle(line)}`} className={`${sheetButtonClass} mt-1`} onClick={() => setOpen(true)}>
+                    <button ref={openRef} type="button" aria-label={`Acknowledge stale ${lineTitle(line)}`} className={`${sheetButtonClass} mt-1`} onClick={() => setOpen(true)}>
                         Acknowledge
                     </button>
                 )

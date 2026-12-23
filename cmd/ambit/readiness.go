@@ -72,9 +72,15 @@ func cmdReadiness(dir string, args []string, stdout, stderr io.Writer) int {
 			notes = append(notes, "unbound (no commit recorded)")
 		case l.Staleness.Stale:
 			notes = append(notes, "STALE: "+l.Staleness.Reason)
+		case l.Staleness.Unknown:
+			notes = append(notes, "age unknown: "+l.Staleness.Reason)
 		}
 		if l.Acknowledged != nil {
-			notes = append(notes, "acknowledged: "+l.Acknowledged.Reason)
+			if l.Staleness.Stale {
+				notes = append(notes, "earlier acknowledgement, scope changed since: "+l.Acknowledged.Reason)
+			} else {
+				notes = append(notes, "acknowledged: "+l.Acknowledged.Reason)
+			}
 		}
 		fmt.Fprintf(stdout, "  %-14s %-14s %s\n", name, l.State, strings.Join(notes, "; "))
 	}

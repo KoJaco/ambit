@@ -107,6 +107,11 @@ func TestReadinessEndpoint(t *testing.T) {
 			t.Fatalf("readiness has no overall verdict, found %q", k)
 		}
 	}
+	for _, base := range []string{"--output=x", "nope-not-a-ref"} {
+		if code := doJSON(t, idx, http.MethodGet, "/nodes/svc/readiness?base="+base, nil).Code; code != http.StatusBadRequest {
+			t.Fatalf("a bad base is the caller's mistake, got %d for %q", code, base)
+		}
+	}
 	if code := doJSON(t, idx, http.MethodGet, "/nodes/ghost/readiness", nil).Code; code != http.StatusNotFound {
 		t.Fatalf("unknown node: %d", code)
 	}

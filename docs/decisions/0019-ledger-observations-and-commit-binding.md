@@ -67,7 +67,8 @@ follow-ups on commits and the read cost.
 
 - `check_done` is removed. It gave one verdict computed live and recorded nothing. Its jobs moved:
   scope, deliverables and drift are observations (`ambit ledger observe`), verify is `run_verify`,
-  the completion advice is `may_set` in readiness, and attribution is `Ambit-Node` trailers.
+  the completion advice is `may_set` in readiness, the contract-changed warning is a readiness
+  warning, and attribution is `Ambit-Node` trailers.
 - `get_readiness` (MCP), `GET /api/nodes/{id}/readiness` and `ambit readiness` read the ledger
   and the checkout and return evidence lines with no overall verdict and no `pass` field. A line
   nobody recorded is `missing`; `unmet` lists the facts that need a reader's attention.
@@ -86,6 +87,8 @@ follow-ups on commits and the read cost.
 
 ## Follow-ups
 - [x] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
+- [ ] `ambit ledger post --kind acknowledge --worktree X` stamps the main checkout, not the worktree; pass `--commit` for now (review of stage 29, S5).
+- [ ] Add the project stage gate to readiness `may_set`; `-w` staleness hides re-indentation in Python or YAML.
 - [ ] MCP write tools for claims and observations for subagents (stage 31).
 - [ ] SSE event for ledger changes; cap or archive old observations.
 - [ ] Resolve node_modules/.bin tools when probing versions for the fingerprint (they record `unknown`).

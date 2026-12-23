@@ -1144,6 +1144,8 @@ export type ReadinessLine = {
     detail?: string;
     /** No commit was recorded, so its age cannot be judged. */
     unbound?: boolean;
+    /** The line has a commit but its age could not be judged; stale_reason says why. */
+    age_unknown?: boolean;
     /** Files in scope changed since the commit (whitespace-only edits do not count). */
     stale?: boolean;
     stale_reason?: string;
@@ -1157,7 +1159,7 @@ export type Readiness = {
     unmet: string[];
     done_blockers: string[];
     may_set: { agent_may_complete: boolean; review_required: boolean; finish_status: string; partial?: boolean; reason?: string; note?: string };
-    milestones?: { id: string; label?: string; status?: string; scope?: string[]; commits: string[]; lines: ReadinessLine[] }[];
+    milestones?: { id: string; label?: string; status?: string; scope?: string[]; commits: string[]; lines: ReadinessLine[]; unmet: string[] }[];
     warnings: string[];
 };
 

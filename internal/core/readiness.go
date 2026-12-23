@@ -86,6 +86,7 @@ type ReadinessMilestone struct {
 	Scope   []string        `json:"scope,omitempty"`
 	Commits []string        `json:"commits"`
 	Lines   []ReadinessLine `json:"lines"`
+	Unmet   []string        `json:"unmet"`
 }
 
 // recordState is the state of a ledger record read as evidence: an observation's own state, or
@@ -103,6 +104,21 @@ func recordState(r LedgerRecord) string {
 		return ObsNotRunnable
 	}
 	return CheckNotConfigured
+}
+
+// globsFor says which files make a line of this kind stale. Scope compares the branch with
+// the node's scope, so a change to any file can matter; deliverables also depend on the
+// deliverable paths, and drift on the implementation globs, wherever those are.
+func globsFor(kind string, n *Node, base []string) []string {
+	switch kind {
+	case LineScope:
+		return []string{"**"}
+	case LineDeliverables:
+		return append(append([]string{}, base...), n.Deliverables...)
+	case LineDrift:
+		return append(append([]string{}, base...), n.Implementation...)
+	}
+	return base
 }
 
 // Readiness reads the evidence for one node. See Readiness (the type).
@@ -123,61 +139,100 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	}
 	rd.Range = att.Range
 	rd.Warnings = append(rd.Warnings, att.Warnings...)
-	if head, err := revParseHead(dir); err == nil {
-		rd.Head = head
-	}
-	if st := takeStamp(dir); st.Dirty {
+	judge := newStaleJudge(dir)
+	rd.Head = judge.headSHA()
+	if dirty, _ := judge.tree(); dirty {
 		rd.Warnings = append(rd.Warnings, "the working tree has uncommitted changes")
 	}
 
+	// Everything that needs the index is read under the lock; the git questions about how old
+	// each line is run after it is released, so a slow checkout never holds up other calls.
+	var jobs []func()
+	var lines []*ReadinessLine
+	type msRows struct {
+		m     ReadinessMilestone
+		lines []*ReadinessLine
+	}
+	var msRowsList []*msRows
 	idx.mu.Lock()
-	defer idx.mu.Unlock()
 	n := idx.Nodes[opts.NodeID]
 	if n == nil {
+		idx.mu.Unlock()
 		return rd, fmt.Errorf("%w: %q", ErrNotFound, opts.NodeID)
 	}
 	all, err := idx.readLedgerLocked("")
 	if err != nil {
+		idx.mu.Unlock()
 		return rd, err
 	}
 	sum, err := idx.ledgerSummaryLocked(opts.NodeID)
 	if err != nil {
+		idx.mu.Unlock()
 		return rd, err
 	}
 	acks := acknowledgementsFor(all)
 	scope := EffectiveScope(n)
+	node := *n // read after the lock: only its slices are shared, and nothing mutates them in place
 
-	// bound turns a record into a line and judges its age against the globs.
-	bound := func(kind, name string, r LedgerRecord, globs []string) ReadinessLine {
-		l := ReadinessLine{Kind: kind, Name: name, State: recordState(r), RecordID: r.ID, ObservedAt: r.At, Commit: r.Commit,
+	// bound turns a record into a line; its age is judged later against globs.
+	bound := func(kind, name string, r LedgerRecord, base []string) *ReadinessLine {
+		l := &ReadinessLine{Kind: kind, Name: name, State: recordState(r), RecordID: r.ID, ObservedAt: r.At, Commit: r.Commit,
 			Dirty: r.Dirty, By: r.By, Milestone: r.Milestone, Reason: r.Reason}
-		l.Staleness = stalenessOf(dir, r.Commit, r.Dirty, r.DiffHash, globs)
+		switch kind {
+		case LineReview:
+			l.State = CheckPass
+			if r.Verdict != VerdictApprove {
+				l.State = CheckFail
+			}
+			l.Detail, l.Reason = r.Verdict, firstLine(r.Text)
+		case LineClaim:
+			l.Reason = r.Text
+			l.State = CheckPass
+			var gone []string
+			for _, p := range r.Paths {
+				if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
+					gone = append(gone, p)
+				}
+			}
+			switch {
+			case len(r.Paths) == 0:
+				l.State, l.Reason = CheckNotConfigured, "the claim names no paths, so nothing could be checked against the checkout"
+			case len(gone) > 0:
+				l.State, l.Reason = CheckFail, "claimed paths that do not exist: "+strings.Join(gone, ", ")
+			}
+		}
 		var ack *Acknowledgement
 		if a, ok := acks[r.ID]; ok {
 			ack = &a
 			l.Acknowledged = ack
 		}
-		applyAcknowledgement(&l.Staleness, ack, dir, globs)
+		globs := globsFor(kind, &node, base)
+		rec := r
+		jobs = append(jobs, func() {
+			l.Staleness = judge.judge(rec.Commit, rec.Dirty, rec.DiffHash, globs)
+			applyAcknowledgementWith(&l.Staleness, ack, judge, globs)
+		})
 		return l
 	}
-	missing := func(kind, name, why string) ReadinessLine {
-		return ReadinessLine{Kind: kind, Name: name, State: ReadinessMissing, Reason: why}
+	missing := func(kind, name, why string) *ReadinessLine {
+		return &ReadinessLine{Kind: kind, Name: name, State: ReadinessMissing, Reason: why}
 	}
+	add := func(l *ReadinessLine) { lines = append(lines, l) }
 	for _, src := range []struct{ kind, source, why string }{
 		{LineScope, ObsScope, "no scope observation recorded (ambit ledger observe --source scope)"},
 		{LineDeliverables, ObsDeliverables, "no deliverables observation recorded (ambit ledger observe --source deliverables)"},
 		{LineDrift, ObsDrift, "no drift observation recorded (ambit ledger observe --source drift)"},
 	} {
 		if r := latestObservation(all, opts.NodeID, src.source); r != nil {
-			rd.Lines = append(rd.Lines, bound(src.kind, "", *r, scope))
+			add(bound(src.kind, "", *r, scope))
 		} else {
-			rd.Lines = append(rd.Lines, missing(src.kind, "", src.why))
+			add(missing(src.kind, "", src.why))
 		}
 	}
 
 	// Verify: one line per configured command.
 	if len(n.Verify) == 0 {
-		rd.Lines = append(rd.Lines, ReadinessLine{Kind: LineVerify, State: CheckNotConfigured, Reason: "the node has no verify commands, so nothing proves it works"})
+		add(&ReadinessLine{Kind: LineVerify, State: CheckNotConfigured, Reason: "the node has no verify commands, so nothing proves it works"})
 	}
 	latest := map[string]LedgerRecord{}
 	for _, r := range sum.LatestVerify {
@@ -185,9 +240,9 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	}
 	for _, c := range n.Verify {
 		if r, ok := latest[c]; ok {
-			rd.Lines = append(rd.Lines, bound(LineVerify, c, r, scope))
+			add(bound(LineVerify, c, r, scope))
 		} else {
-			rd.Lines = append(rd.Lines, missing(LineVerify, c, "this command has not been run (run_verify)"))
+			add(missing(LineVerify, c, "this command has not been run (run_verify)"))
 		}
 	}
 
@@ -202,25 +257,17 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 			continue
 		}
 		if r, ok := proofs[d]; ok {
-			globs := append(append([]string{}, scope...), EffectiveScope(dn)...)
-			rd.Lines = append(rd.Lines, bound(LineEdge, string(d), r, globs))
+			add(bound(LineEdge, string(d), r, append(append([]string{}, scope...), EffectiveScope(dn)...)))
 		} else {
-			rd.Lines = append(rd.Lines, missing(LineEdge, string(d), fmt.Sprintf("%s depends on this node and its verify commands were not run against it (check_dependents)", d)))
+			add(missing(LineEdge, string(d), fmt.Sprintf("%s depends on this node and its verify commands were not run against it (check_dependents)", d)))
 		}
 	}
 
 	// Review.
 	if r := sum.LatestReview; r != nil {
-		l := bound(LineReview, "", *r, scope)
-		l.State = CheckPass
-		if r.Verdict != VerdictApprove {
-			l.State = CheckFail
-		}
-		l.Detail = r.Verdict
-		l.Reason = firstLine(r.Text)
-		rd.Lines = append(rd.Lines, l)
+		add(bound(LineReview, "", *r, scope))
 	} else if reviewRequiredFor(idx.activeMethodLocked(), n) || n.Risk == RiskHigh {
-		rd.Lines = append(rd.Lines, missing(LineReview, "", "review is required and none was recorded"))
+		add(missing(LineReview, "", "review is required and none was recorded"))
 	}
 
 	// Findings, decisions and text sync are what is open now.
@@ -230,23 +277,22 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 			blockers++
 		}
 	}
-	findings := ReadinessLine{Kind: LineFindings, State: CheckPass, Detail: fmt.Sprintf("%d open, %d of them blockers", len(sum.OpenFindings), blockers)}
+	findings := &ReadinessLine{Kind: LineFindings, State: CheckPass, Detail: fmt.Sprintf("%d open, %d of them blockers", len(sum.OpenFindings), blockers)}
 	if blockers > 0 {
 		findings.State, findings.Reason = CheckFail, fmt.Sprintf("%d open blocker finding(s)", blockers)
 	}
-	rd.Lines = append(rd.Lines, findings)
-	decisions := ReadinessLine{Kind: LineDecisions, State: CheckPass, Detail: fmt.Sprintf("%d open", len(sum.OpenDecisions))}
+	add(findings)
+	decisions := &ReadinessLine{Kind: LineDecisions, State: CheckPass, Detail: fmt.Sprintf("%d open", len(sum.OpenDecisions))}
 	if len(sum.OpenDecisions) > 0 {
 		decisions.State, decisions.Reason = CheckFail, fmt.Sprintf("%d unanswered decision(s)", len(sum.OpenDecisions))
 	}
-	rd.Lines = append(rd.Lines, decisions)
+	add(decisions)
 	if len(sum.TextStale) > 0 {
-		rd.Lines = append(rd.Lines, ReadinessLine{Kind: LineTextSync, State: CheckFail, Reason: "the node's spec or contract disagrees with the design (" + strings.Join(sum.TextStale, ", ") + ")"})
+		add(&ReadinessLine{Kind: LineTextSync, State: CheckFail, Reason: "the node's spec or contract disagrees with the design (" + strings.Join(sum.TextStale, ", ") + ")"})
 	}
 
-	// The latest claim, with whether what it claims exists, and the latest merge.
-	var claim *LedgerRecord
-	var merge *LedgerRecord
+	// The latest claim and merge.
+	var claim, merge *LedgerRecord
 	for i := range all {
 		r := all[i]
 		if r.NodeID != opts.NodeID {
@@ -260,21 +306,10 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 		}
 	}
 	if claim != nil {
-		l := bound(LineClaim, "", *claim, scope)
-		l.State, l.Reason = CheckPass, claim.Text
-		var gone []string
-		for _, p := range claim.Paths {
-			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
-				gone = append(gone, p)
-			}
-		}
-		if len(gone) > 0 {
-			l.State, l.Reason = CheckFail, "claimed paths that do not exist: "+strings.Join(gone, ", ")
-		}
-		rd.Lines = append(rd.Lines, l)
+		add(bound(LineClaim, "", *claim, scope))
 	}
 	if merge != nil {
-		l := ReadinessLine{Kind: LineMerge, State: CheckPass, RecordID: merge.ID, ObservedAt: merge.At, Commit: merge.Commit, By: merge.By, Detail: merge.Branch}
+		l := &ReadinessLine{Kind: LineMerge, State: CheckPass, RecordID: merge.ID, ObservedAt: merge.At, Commit: merge.Commit, By: merge.By, Detail: merge.Branch}
 		byID := map[string]LedgerRecord{}
 		for _, r := range all {
 			byID[r.ID] = r
@@ -282,29 +317,28 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 		if len(merge.ObservationIDs) == 0 {
 			l.State, l.Reason = CheckNotConfigured, "the merge has no repo observations (set repo_verify in .arch/config.json)"
 		}
+		rank := map[string]int{CheckPass: 0, CheckNotConfigured: 1, ObsNotRunnable: 2, CheckFail: 3}
+		worst := 0
 		for _, id := range merge.ObservationIDs {
-			if st := recordState(byID[id]); st != CheckPass {
+			if st := recordState(byID[id]); rank[st] > worst {
+				worst = rank[st]
 				l.State, l.Reason = st, fmt.Sprintf("repo observation %s is %s", id, st)
-				break
 			}
 		}
-		rd.Lines = append(rd.Lines, l)
+		add(l)
 	}
 
-	for _, l := range rd.Lines {
-		rd.Unmet = append(rd.Unmet, unmetSentences(l)...)
-	}
 	// Milestones: the commits whose Ambit-Milestone trailer names one, and the latest evidence
 	// recorded for it, judged against its own globs when it has them.
 	for _, m := range n.Milestones {
-		rm := ReadinessMilestone{ID: m.ID, Label: m.Label, Status: m.Status, Scope: cloneStrings(m.Scope), Commits: []string{}, Lines: []ReadinessLine{}}
-		globs := scope
+		row := &msRows{m: ReadinessMilestone{ID: m.ID, Label: m.Label, Status: m.Status, Scope: cloneStrings(m.Scope), Commits: []string{}, Lines: []ReadinessLine{}, Unmet: []string{}}}
+		base := scope
 		if len(m.Scope) > 0 {
-			globs = m.Scope
+			base = m.Scope
 		}
 		for _, c := range att.Commits {
 			if c.Milestone == m.ID {
-				rm.Commits = append(rm.Commits, c.Commit)
+				row.m.Commits = append(row.m.Commits, c.Commit)
 			}
 		}
 		latestBy := map[string]LedgerRecord{}
@@ -327,18 +361,38 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 		for _, key := range keys {
 			r := latestBy[key]
 			kind, name := milestoneLineKind(r)
-			rm.Lines = append(rm.Lines, bound(kind, name, r, globs))
+			row.lines = append(row.lines, bound(kind, name, r, base))
 		}
-		rd.Milestones = append(rd.Milestones, rm)
+		msRowsList = append(msRowsList, row)
+	}
+
+	if idx.contractChangedLocked(n) {
+		rd.Warnings = append(rd.Warnings, "a contract this node must honour changed after its status was last set; re-read get_context and re-check the implementation")
 	}
 	rd.DoneBlockers, err = idx.ledgerBlockersLocked(opts.NodeID)
+	rd.MaySet = completionAdviceFor(idx.activeMethodLocked(), n)
+	idx.mu.Unlock()
 	if err != nil {
 		return rd, err
 	}
 	if rd.DoneBlockers == nil {
 		rd.DoneBlockers = []string{}
 	}
-	rd.MaySet = completionAdviceFor(idx.activeMethodLocked(), n)
+
+	for _, job := range jobs {
+		job()
+	}
+	for _, l := range lines {
+		rd.Lines = append(rd.Lines, *l)
+		rd.Unmet = append(rd.Unmet, unmetSentences(*l)...)
+	}
+	for _, row := range msRowsList {
+		for _, l := range row.lines {
+			row.m.Lines = append(row.m.Lines, *l)
+			row.m.Unmet = append(row.m.Unmet, unmetSentences(*l)...)
+		}
+		rd.Milestones = append(rd.Milestones, row.m)
+	}
 	return rd, nil
 }
 
@@ -360,6 +414,9 @@ func unmetSentences(l ReadinessLine) []string {
 	}
 	if l.Staleness.Stale && l.State != ReadinessMissing {
 		out = append(out, fmt.Sprintf("%s: stale, %s", name, l.Staleness.Reason))
+	}
+	if l.Staleness.Unknown && l.State != ReadinessMissing {
+		out = append(out, fmt.Sprintf("%s: age unknown, %s", name, l.Staleness.Reason))
 	}
 	sort.Strings(out)
 	return out

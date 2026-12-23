@@ -254,6 +254,15 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 		}
 		r.CommitRange = &CommitRange{Base: base, Head: head}
 	}
+	if r.Kind == LedgerClaim {
+		for i, p := range r.Paths {
+			clean, err := cleanRelPath("claim paths", p)
+			if err != nil || clean == "" || strings.ContainsAny(clean, "*?[]{}") {
+				return r, fmt.Errorf("%w: claim path %q must be an exact repo-relative path (no globs, nothing absolute or escaping the repo)", ErrLedger, p)
+			}
+			r.Paths[i] = clean
+		}
+	}
 	if r.Kind == LedgerChangeNote {
 		// Notes name exact repo paths only: no globs, nothing absolute, nothing escaping the
 		// repo, nothing in the model. A note records a plumbing edit; it is not a scope grant.

@@ -37,8 +37,8 @@ func TestStalenessScopeDiffIgnoresWhitespaceAndOtherPaths(t *testing.T) {
 	if st := stalenessOf(dir, "0123456789abcdef0123456789abcdef01234567", false, "", scope); !st.Stale || !strings.Contains(st.Reason, "history") {
 		t.Fatalf("a commit that is gone is stale: %+v", st)
 	}
-	if st := stalenessOf(dir, base, false, "", nil); st.Stale {
-		t.Fatalf("with no scope globs nothing can change under the record: %+v", st)
+	if st := stalenessOf(dir, base, false, "", nil); st.Stale || !st.Unknown || st.Reason == "" {
+		t.Fatalf("with no globs the age cannot be judged, and that is said: %+v", st)
 	}
 }
 
@@ -132,5 +132,49 @@ func TestLatestObservationPicksNewestOfSource(t *testing.T) {
 	}
 	if latestObservation(all, "a", ObsDeliverables) != nil {
 		t.Fatal("none recorded")
+	}
+}
+
+func TestStalenessEvidenceTakenBeforeCommittingIsFreshOnTheSameTree(t *testing.T) {
+	_, dir := planRepo(t)
+	head := commitFile(t, dir, "svc/a.go", "a", "a")
+	scope := []string{"svc/**"}
+	// An in-scope edit, observed while uncommitted.
+	writeFile(t, filepath.Join(dir, "svc", "a.go"), "edited")
+	dirty, hash := worktreeState(dir)
+	if !dirty {
+		t.Fatal("expected a dirty tree")
+	}
+	if st := stalenessOf(dir, head, true, hash, scope); st.Stale || st.Unknown || st.Unbound {
+		t.Fatalf("the same tree the evidence was taken on is fresh: %+v", st)
+	}
+	// Once the edit is committed the evidence is about code that has since been committed: the
+	// diff against its base commit now contains the node's own work, so it is stale.
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "edit")
+	if st := stalenessOf(dir, head, true, hash, scope); !st.Stale {
+		t.Fatalf("evidence taken before the commit is stale after it: %+v", st)
+	}
+	// A different edit on the same HEAD is stale.
+	head2 := strings.TrimSpace(gitCmd(t, dir, "rev-parse", "HEAD"))
+	writeFile(t, filepath.Join(dir, "svc", "a.go"), "one")
+	_, h1 := worktreeState(dir)
+	writeFile(t, filepath.Join(dir, "svc", "a.go"), "two")
+	if st := stalenessOf(dir, head2, true, h1, scope); !st.Stale {
+		t.Fatalf("%+v", st)
+	}
+}
+
+func TestStalenessGitFailureAndBadGlobAreUnknownNotFresh(t *testing.T) {
+	_, dir := planRepo(t)
+	head := commitFile(t, dir, "svc/a.go", "a", "a")
+	commitFile(t, dir, "svc/b.go", "b", "b")
+	st := stalenessOf(dir, head, false, "", []string{"svc/[**"})
+	if st.Stale || !st.Unknown || !strings.Contains(st.Reason, "glob") {
+		t.Fatalf("a glob that cannot be read is said, not skipped: %+v", st)
+	}
+	st = stalenessOf(t.TempDir(), head, false, "", []string{"svc/**"})
+	if !st.Stale && !st.Unknown {
+		t.Fatalf("a non-git directory cannot be judged fresh: %+v", st)
 	}
 }

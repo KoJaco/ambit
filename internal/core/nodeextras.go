@@ -473,7 +473,7 @@ func cleanMilestoneScope(id string, globs []string) ([]string, error) {
 	seen := map[string]bool{}
 	for _, g := range globs {
 		g = toSlash(strings.TrimSpace(g))
-		if g == "" || strings.HasPrefix(g, "/") || strings.Contains(g, "..") || !doublestar.ValidatePattern(g) {
+		if g == "" || strings.HasPrefix(g, "/") || hasDotDotSegment(g) || !doublestar.ValidatePattern(g) {
 			return nil, fmt.Errorf("%w: milestone %q scope glob %q must be a relative, valid glob", ErrBadNodeMeta, id, g)
 		}
 		if !seen[g] {
@@ -482,4 +482,13 @@ func cleanMilestoneScope(id string, globs []string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func hasDotDotSegment(g string) bool {
+	for _, seg := range strings.Split(g, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
 }

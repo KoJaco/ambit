@@ -2568,7 +2568,7 @@ func snapshotNode(n *Node) *NodeSnapshot {
 		Deliverables:   append([]string(nil), n.Deliverables...),
 		References:     append([]string(nil), n.References...),
 		Shared:         n.Shared,
-		Milestones:     append([]Milestone(nil), n.Milestones...),
+		Milestones:     cloneExtras(n.NodeExtras).Milestones,
 		Gates:          depStrings(n.Gates),
 		Requires:       cloneExtras(n.NodeExtras).Requires,
 	}

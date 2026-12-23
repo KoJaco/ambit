@@ -195,11 +195,11 @@ func (idx *Index) NodeAttribution(dir string, id NodeID, base string) (Attributi
 	} else {
 		// An explicit base must be a commit: never let it reach git as an option.
 		if strings.HasPrefix(base, "-") {
-			return att, fmt.Errorf("base %q is not a git ref", base)
+			return att, fmt.Errorf("%w: base %q is not a git ref", ErrLedger, base)
 		}
 		sha, err := gitOut(dir, "rev-parse", "--verify", "--quiet", base+"^{commit}")
 		if err != nil || strings.TrimSpace(sha) == "" {
-			return att, fmt.Errorf("base %q is not a commit in this repository", base)
+			return att, fmt.Errorf("%w: base %q is not a commit in this repository", ErrLedger, base)
 		}
 		base = strings.TrimSpace(sha)
 	}

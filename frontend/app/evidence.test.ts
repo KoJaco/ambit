@@ -31,7 +31,10 @@ describe("readiness lines", () => {
     it("lets only stale, unacknowledged lines be acknowledged", () => {
         expect(canAcknowledge({ ...base, stale: true })).toBe(true);
         expect(canAcknowledge({ ...base, state: "fail" })).toBe(false);
-        expect(canAcknowledge({ ...base, stale: true, acknowledged: { id: "a", reason: "r" } })).toBe(false);
+        // Once the scope changes again the line is stale with its old acknowledgement: it can be re-acknowledged.
+        expect(canAcknowledge({ ...base, stale: true, acknowledged: { id: "a", reason: "r" } })).toBe(true);
+        expect(lineAgeNote({ ...base, stale: true, stale_reason: "differs now: a.go", acknowledged: { id: "a", reason: "r" } })).toContain("earlier acknowledgement, scope changed since: r");
+        expect(lineAgeNote({ kind: "scope", state: "pass", commit: "0123456789", age_unknown: true, stale_reason: "no scope globs" })).toContain("age unknown: no scope globs");
         expect(canAcknowledge({ kind: "scope", state: "missing", stale: true })).toBe(false);
     });
     it("names lines and leaves findings and decisions to their own detail", () => {
