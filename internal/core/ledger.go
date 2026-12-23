@@ -220,10 +220,21 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	}
 	if r.Kind != LedgerObservation {
 		r.Source, r.State, r.Fingerprint = "", "", nil
+		if r.Kind != LedgerAcknowledge {
+			r.Dirty, r.DiffHash = false, ""
+		}
+	}
+	if r.Kind == LedgerAcknowledge && r.Commit != "" {
+		// A client-supplied commit is trusted for the commit only; the tree state is ambit's.
 		r.Dirty, r.DiffHash = false, ""
 	}
 	if r.Kind != LedgerMerge {
 		r.ObservationIDs, r.Branch = nil, ""
+	}
+	if r.Kind == LedgerAcknowledge && r.Commit == "" {
+		// An acknowledgement covers staleness as of the commit it was made at.
+		st := takeStamp(idx.Dir)
+		r.Commit, r.Dirty, r.DiffHash = st.Commit, st.Dirty, st.DiffHash
 	}
 	if r.Commit != "" {
 		full, err := resolveCommit(idx.Dir, r.Commit)
