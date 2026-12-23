@@ -18,23 +18,68 @@ else
 fi
 `
 
-// InstallHook writes a pre-commit hook that runs ` + "`ambit check`" + ` via PATH or
-// npx. An existing hook is left unchanged.
+// trailerHookScript stamps the Ambit commit trailers (see StampTrailers). It never fails a
+// commit: without ambit or npx on the machine it does nothing.
+const trailerHookScript = `#!/bin/sh
+if command -v ambit >/dev/null 2>&1; then
+  ambit trailer "$1" "$2" || true
+elif command -v npx >/dev/null 2>&1; then
+  npx --yes @kojaco/ambit trailer "$1" "$2" || true
+fi
+exit 0
+`
+
+// HookReport says what InstallHook did with each hook.
+type HookReport struct {
+	// Written are the hook files created now; Present are existing ones already identical to
+	// what ambit installs; Refused are existing ones that differ and were left unchanged.
+	Written, Present, Refused []string
+}
+
+// InstallHook writes the pre-commit hook (runs `ambit check`) and the prepare-commit-msg hook
+// (adds the Ambit-Node commit trailer) via PATH or npx. A hook that already exists and differs
+// is left unchanged and named in the error; an identical one counts as installed. The other
+// hooks are still written either way. Hooks live in the repository's shared hooks directory
+// (core.hooksPath is honoured), so every worktree of the repository gets them.
 func InstallHook(dir string) error {
+	_, err := InstallHooks(dir)
+	return err
+}
+
+// InstallHooks is InstallHook with a report of what happened to each hook.
+func InstallHooks(dir string) (HookReport, error) {
+	var rep HookReport
 	if dir == "" {
 		dir = "."
 	}
 	hooks, err := gitPath(dir, "hooks")
 	if err != nil {
-		return err
+		return rep, err
 	}
-	path := filepath.Join(hooks, "pre-commit")
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("refused to overwrite %s", path)
-	} else if !os.IsNotExist(err) {
-		return err
+	for _, h := range []struct{ name, script string }{{"pre-commit", hookScript}, {"prepare-commit-msg", trailerHookScript}} {
+		path := filepath.Join(hooks, h.name)
+		if existing, err := os.ReadFile(path); err == nil {
+			if string(existing) == h.script {
+				rep.Present = append(rep.Present, path)
+			} else {
+				rep.Refused = append(rep.Refused, path)
+			}
+			continue
+		} else if !os.IsNotExist(err) {
+			return rep, err
+		}
+		if err := os.MkdirAll(hooks, 0o755); err != nil {
+			return rep, err
+		}
+		if err := os.WriteFile(path, []byte(h.script), 0o755); err != nil {
+			return rep, err
+		}
+		rep.Written = append(rep.Written, path)
 	}
-	return os.WriteFile(path, []byte(hookScript), 0o755)
+	if len(rep.Refused) > 0 {
+		return rep, fmt.Errorf("refused to overwrite %s (it differs from the hook ambit installs; add the command to it by hand)", strings.Join(rep.Refused, ", "))
+	}
+	return rep, nil
 }
 
 func gitPath(dir, name string) (string, error) {

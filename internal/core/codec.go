@@ -425,7 +425,7 @@ func encodeNode(n *Node) ([]byte, error) {
 	if err = put("status", string(n.Status)); err != nil {
 		return nil, err
 	}
-	order := []string{"id", "name", "type", "parent_id", "relationship_id", "implementation", "scope", "protected", "risk", "review", "verify", "external", "human_gates", "deliverables", "references", "shared", "milestones", "gates", "icon", "color", "renderer", "schema", "depends_on", "contract", "contract_hash", "status"}
+	order := []string{"id", "name", "type", "parent_id", "relationship_id", "implementation", "scope", "protected", "risk", "review", "verify", "requires", "external", "human_gates", "deliverables", "references", "shared", "milestones", "gates", "icon", "color", "renderer", "schema", "depends_on", "contract", "contract_hash", "status"}
 	return encodeObject(order, vals, n.Unknown)
 }
 

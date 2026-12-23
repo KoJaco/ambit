@@ -1,6 +1,6 @@
 # Contract: evidence ledger
 
-**Status:** stage 23. Decision: [`0018`](../decisions/0018-evidence-ledger.md).
+**Status:** stage 23, schema 2 in stage 28. Decisions: [`0018`](../decisions/0018-evidence-ledger.md), [`0019`](../decisions/0019-ledger-observations-and-commit-binding.md).
 
 The ledger stores what is true about each node: reviews, findings, verify runs, owner
 decisions and out-of-scope changes. Ambit stores and shows evidence; it does not review.
@@ -11,6 +11,14 @@ One immutable JSON file per record at `.arch/ledger/<node_id>/<id>.json`. Projec
 (a decision with no node) live under `.arch/ledger/_project/`. The directory is committed, not
 gitignored. Records are never edited or deleted by ambit: parallel worktrees only add files, so
 git has nothing to conflict on. A finding is resolved by a new `finding_status` record.
+
+Schema 2 (stage 28) is additive: schema 1 files read unchanged. Common optional fields on any
+record: `actor`, `role` (labels, not an access check), `milestone`, `commit_range {base, head}`
+(base exclusive), `dirty` and `diff_hash` (an observation taken with uncommitted changes),
+`artifact` (a CI run id, log or file hash). A posted `commit` or `commit_range` end must exist in
+the repository and is stored in full; ambit-made observations record HEAD themselves. `verify_run`
+and `edge_proof` stay readable: an `observation` with source `verify` or `edge` is read as one, so
+the done gate and summaries treat old and new evidence alike.
 
 `id` is `<UTC time, microseconds>-<kind>-<8 hex>`; times are strictly increasing within a
 process, and records sort by `at` then `id`. Readers skip files they cannot parse or whose kind
@@ -34,6 +42,12 @@ they do not know, so a newer schema never breaks an older reader.
 | `decision_answer` | ref (decision id), answer | Answers a decision. |
 | `change_note` | paths, reason, serves | An out-of-scope change made for the nodes it serves (plumbing, manifests, wiring). |
 | `edge_proof` | from, to, node_id (= to), command, result | A dependent's (`from`) verify commands ran against its dependency (`to`). Written by `check_dependents`; shown on the dependency's summary (`edge_proofs`). |
+| `observation` | node_id, source (`verify`/`scope`/`deliverables`/`drift`/`edge`/`repo`), state (`pass`/`fail`/`not_configured`/`not_runnable`) | A mechanical fact. `reason` is required for `not_runnable`; `command` for verify and repo; `from`/`to` for `edge`. `timeout` is `fail` with reason `timeout`. Carries `commit`, `commit_range`, `dirty`, `diff_hash` and a `fingerprint`. Written by `run_verify`, `check_dependents`, `ambit ledger observe` and CI. |
+| `claim` | node_id, text | An agent's self-report. Optional `paths`, `commit`. |
+| `merge` | node_id, commit | The node's work merged at `commit`; `observation_ids` link the `repo` observations taken there; optional `branch`. |
+| `amendment` | node_id, ref, text | A model change that cites its source: `ref` is a decision, decision_answer or finding. |
+| `acknowledge` | ref, reason | A reader saw a stale or discrepant record and accepts it; takes the node of `ref`. Stored; read by the readiness stage. |
+| `rename` | from, to | Written by ambit when a rename applies. Not postable. |
 | `override` | node_id, reason, by | Written when a human marks a node done despite blockers. Not postable directly. |
 
 ## Text out of date with the design (`text_sync`)
@@ -48,8 +62,7 @@ It shows as `text_stale` in the node's ledger summary, as an advisory `text-stal
 (`text_stale`) and as an inbox row. It never blocks `done`.
 
 Known limits: the fingerprint includes every relationship contract the node is an endpoint of, so
-editing an unrelated edge contract also clears the debt; a rename does not carry the debt (ledger
-records are keyed by node id and are orphaned on rename); a `text_sync` answer has no explicit close
+editing an unrelated edge contract also clears the debt; a rename carries the debt (see Renames); a `text_sync` answer has no explicit close
 (edit the text); a finding marks only its own node.
 
 ## Handing a finding to an agent (`assignee`)
@@ -135,3 +148,35 @@ A node id recreated after deletion inherits the old node's records.
   across processes relies on wall-clock time.
 
 No SSE event yet: clients refetch after their own writes and when node events arrive.
+
+## Observations, environment and commits (stage 28)
+
+`requires {tools, env}` on a node lists programs and environment variable NAMES its verify commands
+need. A run that lacks any is `not_runnable` with the reason and starts nothing. Every verify
+observation carries a `fingerprint`: OS, arch, ambit version, the first `--version` line of each
+required tool (`missing` when absent) and which required variables were set (never values).
+Required variables reach the command even when its text does not name them. The `verify-requires`
+lint (advisory) flags verify commands that use a tool or variable the node does not declare.
+
+`ambit ledger observe --source scope|deliverables|drift --node ID` runs the check and records it. A
+check that examined nothing (no changed files, no deliverables declared) is `not_configured`, never
+a pass. `ambit ledger post --kind merge --node ID --commit SHA` runs the `repo_verify` list from
+`.arch/config.json` at that commit (the checkout must be at it) and links the `repo` observations; with
+no list it records one `not_configured` observation.
+
+## Attribution
+
+`ambit hook install` writes prepare-commit-msg (an existing hook identical to ambit's counts as installed; a different one is refused and left alone). It adds `Ambit-Node: <id>` from `AMBIT_NODE`, else the
+checkout's assignment, plus `Ambit-Actor` (`AMBIT_ACTOR`) and `Ambit-Milestone` (`AMBIT_MILESTONE`). An
+existing trailer is never replaced, merge and squash messages are skipped, and the hook never blocks
+a commit. `ambit attribution --node ID [--base REF] [--worktree PATH]`, `get_ledger` (with `node_id`) and
+`get_node_round` list the commits carrying the node's trailer after the merge-base with trunk (config
+`trunk`, else main or master), their range, commits without a trailer that only touch the node's scope
+(`unattributed`, never counted) and files changed in shared nodes (`shared_touched`, not violations).
+On trunk itself the merge-base is HEAD: pass a base.
+
+## Renames
+
+A `rename` record maps the old id to the new one for records written before it, so a renamed node
+keeps its findings, reviews and observations, and a node later created under the old id does not
+inherit them. Records are never rewritten. Reading is cached by file path, size and modification time.

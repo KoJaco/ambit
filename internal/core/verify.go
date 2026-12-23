@@ -73,6 +73,16 @@ type VerifyReport struct {
 	TimedOut    int      `json:"timed_out"`
 	NotRunnable int      `json:"not_runnable"`
 	Warnings    []string `json:"warnings"`
+	// Fingerprint is the environment the commands ran in.
+	Fingerprint *Fingerprint `json:"fingerprint,omitempty"`
+	// Commit, Dirty and DiffHash describe the checkout when the run started: the evidence is
+	// about that code, whatever happens to the tree while the commands run.
+	Commit   string `json:"commit,omitempty"`
+	Dirty    bool   `json:"dirty,omitempty"`
+	DiffHash string `json:"diff_hash,omitempty"`
+	// ChangedDuringRun is set when the checkout was not the same when the run ended (a commit
+	// or an edit landed meanwhile), so the result may not be about the stamped code.
+	ChangedDuringRun bool `json:"changed_during_run,omitempty"`
 }
 
 // RunVerify runs the verify commands of a node, taken only from the model on disk (never
@@ -93,12 +103,26 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 	idx.mu.Lock()
 	n := idx.Nodes[opts.NodeID]
 	var cmds []string
+	var req *Requires
 	if n != nil {
 		cmds = append(cmds, n.Verify...)
+		req = cloneExtras(n.NodeExtras).Requires
 	}
 	idx.mu.Unlock()
 	if n == nil {
 		return rep, fmt.Errorf("%w: %q", ErrNotFound, opts.NodeID)
+	}
+	if len(cmds) == 0 {
+		// Nothing runs, so there is nothing to probe: no tool is executed for its version.
+		req = nil
+	}
+	start := takeStamp(dir)
+	rep.Commit, rep.Dirty, rep.DiffHash = start.Commit, start.Dirty, start.DiffHash
+	fp, lacking := environmentFingerprint(ctx, dir, req)
+	rep.Fingerprint = &fp
+	var requiredEnv []string
+	if req != nil {
+		requiredEnv = req.Env
 	}
 	timeout := verifyTimeout(opts.TimeoutS)
 	if len(cmds) == 0 {
@@ -108,7 +132,13 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 		if err := ctx.Err(); err != nil {
 			return rep, err
 		}
-		res := runOne(ctx, dir, c, timeout)
+		var res VerifyResult
+		if lacking != "" {
+			// The node says what it needs and this machine lacks it: say so, run nothing.
+			res = VerifyResult{Command: c, Status: VerifyNotRunnable, Reason: lacking}
+		} else {
+			res = runOne(ctx, dir, c, timeout, requiredEnv)
+		}
 		rep.Results = append(rep.Results, res)
 		switch res.Status {
 		case VerifyPassed:
@@ -130,6 +160,10 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 		rep.State = CheckPass
 	}
 	rep.Pass = rep.State == CheckPass
+	if len(cmds) > 0 && takeStamp(dir) != start {
+		rep.ChangedDuringRun = true
+		rep.Warnings = append(rep.Warnings, "the checkout changed while the commands ran (a commit or an edit landed): the result is stamped with the code as it was when the run started and may not be about the code now")
+	}
 	return rep, nil
 }
 
@@ -145,6 +179,10 @@ func verifyTimeout(s int) time.Duration {
 	return time.Duration(s) * time.Second
 }
 
+// CheckoutDir is the checkout to look at: root, or the git worktree filesDir when given. A
+// worktree of a different repository is refused.
+func CheckoutDir(root, filesDir string) (string, error) { return checkoutDir(root, filesDir) }
+
 func checkoutDir(root, filesDir string) (string, error) {
 	if root == "" {
 		root = "."
@@ -155,7 +193,7 @@ func checkoutDir(root, filesDir string) (string, error) {
 	return resolveWorktree(root, filesDir)
 }
 
-func runOne(ctx context.Context, dir, command string, timeout time.Duration) VerifyResult {
+func runOne(ctx context.Context, dir, command string, timeout time.Duration, requiredEnv []string) VerifyResult {
 	res := VerifyResult{Command: command}
 	if reason := notRunnableReason(dir, command); reason != "" {
 		res.Status, res.Reason = VerifyNotRunnable, reason
@@ -170,7 +208,7 @@ func runOne(ctx context.Context, dir, command string, timeout time.Duration) Ver
 	defer cancel()
 	cmd := exec.CommandContext(cctx, sh, "-c", command)
 	cmd.Dir = dir
-	cmd.Env = verifyEnv(dir, command)
+	cmd.Env = verifyEnv(dir, command, requiredEnv)
 	out := &tailBuffer{max: verifyOutputCap}
 	cmd.Stdout, cmd.Stderr = out, out
 	prepareProcessGroup(cmd)
@@ -267,7 +305,7 @@ func referencedEnv(command string) []string {
 	return out
 }
 
-func verifyEnv(dir, command string) []string {
+func verifyEnv(dir, command string, requiredEnv []string) []string {
 	var env []string
 	have := map[string]bool{}
 	add := func(k string) {
@@ -286,6 +324,11 @@ func verifyEnv(dir, command string) []string {
 		add(k)
 	}
 	for _, k := range referencedEnv(command) {
+		add(k)
+	}
+	// Variables the node declares it needs reach the command even when the shell text does
+	// not name them (a tool that reads DATABASE_URL itself).
+	for _, k := range requiredEnv {
 		add(k)
 	}
 	return env

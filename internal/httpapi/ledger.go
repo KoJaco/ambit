@@ -74,12 +74,14 @@ func getFindings(idx *core.Index) http.HandlerFunc {
 }
 
 // ledgerPostKinds are the kinds a client may append through the API. Overrides are written by
-// PATCH /nodes/{id} with an override reason, and verify_run only by run_verify and
-// check_dependents (or the CI command in stage 25), never posted: anyone who can reach
-// localhost can post here, so it must not be able to mint passing verify evidence.
+// PATCH /nodes/{id} with an override reason, and observations (verify, edge, scope and the
+// like) only by ambit itself (run_verify, check_dependents, `ambit ledger observe`) or the CI
+// command, never posted here: anyone who can reach localhost can post here, so it must not
+// be able to mint passing verify evidence. Renames are written by ambit when a rename applies.
 var ledgerPostKinds = map[core.LedgerKind]bool{
 	core.LedgerReview: true, core.LedgerFinding: true, core.LedgerFindingStatus: true,
 	core.LedgerDecision: true, core.LedgerDecisionAnswer: true, core.LedgerChangeNote: true,
+	core.LedgerClaim: true, core.LedgerMerge: true, core.LedgerAmendment: true, core.LedgerAcknowledge: true,
 }
 
 func postLedger(idx *core.Index) http.HandlerFunc {

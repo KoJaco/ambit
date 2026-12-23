@@ -268,6 +268,8 @@ export type NodePlanFields = {
     shared?: boolean;
     milestones?: Milestone[];
     gates?: string[];
+    /** Tools and environment variable names the node's verify commands need. */
+    requires?: { tools?: string[]; env?: string[] };
 };
 
 export type NodePatch = NodePlanFields & {
@@ -1050,7 +1052,14 @@ export type LedgerKind =
     | "decision"
     | "decision_answer"
     | "change_note"
-    | "override";
+    | "override"
+    | "edge_proof"
+    | "observation"
+    | "claim"
+    | "merge"
+    | "amendment"
+    | "acknowledge"
+    | "rename";
 export type FindingSeverity = "blocker" | "major" | "minor";
 
 export type LedgerRecord = {
@@ -1077,6 +1086,20 @@ export type LedgerRecord = {
     from?: string;
     to?: string;
     text_sync?: boolean;
+    // Schema 2: who acted, the commits and environment an observation covers.
+    actor?: string;
+    role?: string;
+    milestone?: string;
+    commit_range?: { base?: string; head?: string };
+    dirty?: boolean;
+    diff_hash?: string;
+    artifact?: string;
+    /** observation: what was observed (verify, scope, deliverables, drift, edge, repo). */
+    source?: string;
+    /** observation: pass, fail, not_configured or not_runnable. */
+    state?: string;
+    observation_ids?: string[];
+    branch?: string;
 };
 
 export type LedgerFinding = LedgerRecord & { current: string };

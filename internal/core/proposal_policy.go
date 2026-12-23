@@ -169,7 +169,7 @@ type PolicyModel struct {
 // share. Every other field an update changes needs a human too unless a rule allows it.
 var sensitiveFields = map[string]bool{
 	"stage": true, "risk": true, "review": true, "human_gates": true, "shared": true,
-	"protected": true, "verify": true, "gates": true, "external": true,
+	"protected": true, "verify": true, "gates": true, "external": true, "requires": true,
 }
 
 // nodeKeyValues flattens a node to its JSON keys (including unknown keys) plus "spec" and

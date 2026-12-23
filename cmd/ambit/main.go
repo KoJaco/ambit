@@ -16,6 +16,7 @@ import (
 var version = "dev"
 
 func main() {
+	core.AmbitVersion = version
 	if len(os.Args) < 2 {
 		usage(os.Stderr)
 		os.Exit(1)
@@ -96,10 +97,29 @@ func main() {
 			usage(os.Stderr)
 			os.Exit(1)
 		}
-		if err := core.InstallHook("."); err != nil {
+		rep, err := core.InstallHooks(".")
+		for _, p := range rep.Written {
+			fmt.Printf("installed %s\n", p)
+		}
+		for _, p := range rep.Present {
+			fmt.Printf("already installed %s\n", p)
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "ambit hook install: %v\n", err)
 			os.Exit(1)
 		}
+	case "trailer":
+		// Called by the prepare-commit-msg hook: ambit trailer <msg-file> [source]. Never fails.
+		if len(os.Args) < 3 {
+			os.Exit(0)
+		}
+		source := ""
+		if len(os.Args) > 3 {
+			source = os.Args[3]
+		}
+		_ = core.StampTrailers(".", os.Args[2], source, os.Stderr)
+	case "attribution":
+		os.Exit(cmdAttribution(".", os.Args[2:], os.Stdout, os.Stderr))
 	case "mcp":
 		dir, opts, err := parseMCPArgs(os.Args[2:])
 		if err != nil {
@@ -188,5 +208,5 @@ func parseStartArgs(args []string) (string, error) {
 }
 
 func usage(w *os.File) {
-	fmt.Fprintf(w, "usage: ambit init [dir] [--method id] [--scope whole|partial] [--part name=glob,glob] [--npx] [--no-mcp]\n       ambit method list|show [id]|set <id>|export-skill [--target claude|cursor] [--out path|-] [--force]\n       ambit stage [show|set <id>]\n       ambit brief export [--node id|--all] [--out dir] [--force]\n       ambit ledger post|list ...  (record or list evidence; see ambit ledger)\n       ambit check-model [--strict] [--drift|--no-drift] [--all]\n       ambit check\n       ambit drift [--strict] [--node id] [--worktree path]\n       ambit config drift-ignore add <glob>\n       ambit hook install\n       ambit mcp [dir] [--role architect]\n       ambit start [--addr %s]\n       ambit version\n\nScaffold a .arch model with init (prompts for a workflow method on a terminal; also writes .mcp.json unless --no-mcp). method and stage show or change the workflow method and project stage. brief export writes each node's agent brief to .arch/briefs/<node>.md. check-model lints the model against the method (--strict exits 1 on enforced findings). check reports files outside the assigned scope.\ndrift reports files no node owns, globs matching no files and overlapping ownership (--strict exits 1 on findings; --node limits it to one node; --worktree reads files from a git worktree of this repository).\nmcp serves the MCP tool surface over stdio for coding harnesses (--role architect also registers accept_proposal, which only works when a human has turned on proposal_policy.auto_accept in the build stage).\nstart serves the local HTTP API on a loopback address.\n", httpapi.DefaultAddr)
+	fmt.Fprintf(w, "usage: ambit init [dir] [--method id] [--scope whole|partial] [--part name=glob,glob] [--npx] [--no-mcp]\n       ambit method list|show [id]|set <id>|export-skill [--target claude|cursor] [--out path|-] [--force]\n       ambit stage [show|set <id>]\n       ambit brief export [--node id|--all] [--out dir] [--force]\n       ambit ledger post|list ...  (record or list evidence; see ambit ledger)\n       ambit check-model [--strict] [--drift|--no-drift] [--all]\n       ambit check\n       ambit drift [--strict] [--node id] [--worktree path]\n       ambit config drift-ignore add <glob>\n       ambit hook install  (pre-commit check and the Ambit-Node commit trailer)\n       ambit attribution --node id [--base ref] [--worktree path]\n       ambit mcp [dir] [--role architect]\n       ambit start [--addr %s]\n       ambit version\n\nScaffold a .arch model with init (prompts for a workflow method on a terminal; also writes .mcp.json unless --no-mcp). method and stage show or change the workflow method and project stage. brief export writes each node's agent brief to .arch/briefs/<node>.md. check-model lints the model against the method (--strict exits 1 on enforced findings). check reports files outside the assigned scope.\ndrift reports files no node owns, globs matching no files and overlapping ownership (--strict exits 1 on findings; --node limits it to one node; --worktree reads files from a git worktree of this repository).\nmcp serves the MCP tool surface over stdio for coding harnesses (--role architect also registers accept_proposal, which only works when a human has turned on proposal_policy.auto_accept in the build stage).\nstart serves the local HTTP API on a loopback address.\n", httpapi.DefaultAddr)
 }
