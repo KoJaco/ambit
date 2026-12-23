@@ -1,5 +1,7 @@
 # Decision Note: Partial-model scope and parts
 
+> Stage 29 removed `check_done` (ADR 0019); the drift observation uses the same partial-scope drift.
+
 ## Date
 
 2026-11-28

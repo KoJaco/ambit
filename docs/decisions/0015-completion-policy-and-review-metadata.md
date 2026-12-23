@@ -1,5 +1,7 @@
 # Decision Note: Completion policy, review metadata, proposal records, check_done
 
+> Stage 29 removed `check_done` (ADR 0019); `get_readiness` reports the same completion advice (`may_set`) next to the recorded evidence. Read mentions of `check_done` below as history.
+
 ## Date
 
 2026-11-25
