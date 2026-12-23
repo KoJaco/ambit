@@ -15,6 +15,7 @@ const (
 	InboxReview   = "review"
 	InboxGate     = "gate"
 	InboxProposal = "proposal"
+	InboxReport   = "report"
 )
 
 // Who an inbox row waits on.
@@ -23,7 +24,7 @@ const (
 	// AssigneeAgent (ledger.go) marks findings handed to an agent.
 )
 
-var inboxKindRank = map[string]int{InboxDecision: 0, InboxOwner: 1, InboxFinding: 2, InboxSync: 3, InboxReview: 4, InboxGate: 5, InboxProposal: 6}
+var inboxKindRank = map[string]int{InboxDecision: 0, InboxOwner: 1, InboxFinding: 2, InboxSync: 3, InboxReview: 4, InboxGate: 5, InboxProposal: 6, InboxReport: 7}
 var inboxSeverityRank = map[string]int{SeverityBlocker: 0, SeverityMajor: 1, SeverityMinor: 2}
 
 // InboxRow is one thing waiting on someone. Common fields say what, where, who and how much it
@@ -51,8 +52,17 @@ type InboxRow struct {
 	RecordIDs []string            `json:"record_ids,omitempty"`
 	Gate      *GateState          `json:"gate,omitempty"`
 	Proposal  *ProposalSummary    `json:"proposal,omitempty"`
+	// Report is a report an agent handed back that nobody has promoted to a file yet.
+	Report *InboxReportInfo `json:"report,omitempty"`
 	// NodeIDs lists every node a decision or proposal touches.
 	NodeIDs []NodeID `json:"node_ids,omitempty"`
+}
+
+// InboxReportInfo describes an unpromoted report: its title and the paths it could be promoted to.
+type InboxReportInfo struct {
+	Title        string   `json:"title"`
+	By           string   `json:"by,omitempty"`
+	Deliverables []string `json:"deliverables"`
 }
 
 // InboxOptions narrows the list. Assignee is "", "human" or "agent"; NodeID keeps rows that
@@ -105,13 +115,21 @@ func (idx *Index) Inbox(opts InboxOptions) ([]InboxRow, error) {
 	}
 
 	names := map[NodeID]string{}
+	deliverables := map[NodeID][]string{}
 	idx.mu.Lock()
 	for id, n := range idx.Nodes {
 		if n != nil {
 			names[id] = n.Name
+			deliverables[id] = cloneStrings(n.Deliverables)
 		}
 	}
 	idx.mu.Unlock()
+	promoted := map[string]bool{}
+	for _, r := range all {
+		if r.Kind == LedgerPromotion {
+			promoted[r.Ref] = true
+		}
+	}
 	nameOf := func(id NodeID) string {
 		if n, ok := names[id]; ok {
 			return n
@@ -175,6 +193,14 @@ func (idx *Index) Inbox(opts InboxOptions) ([]InboxRow, error) {
 			rows = append(rows, InboxRow{Kind: InboxGate, Key: fmt.Sprintf("gate:%s:%d", it.ID, g.Index), NodeID: it.ID, NodeName: it.Name, Assignee: AssigneeHuman,
 				BlocksCount: it.BlocksCount, Text: strings.TrimSpace(g.Kind + " " + g.Note), Gate: &g})
 		}
+	}
+	for _, r := range all {
+		if r.Kind != LedgerReport || promoted[r.ID] || r.NodeID == "" || idxNodeMissing(names, r.NodeID) {
+			continue
+		}
+		who := firstNonEmptyStr(r.Actor, r.By)
+		rows = append(rows, InboxRow{Kind: InboxReport, Key: r.ID, NodeID: r.NodeID, NodeName: nameOf(r.NodeID), Assignee: AssigneeHuman,
+			BlocksCount: blocksOf(r.NodeID), At: r.At, Text: r.Title, Report: &InboxReportInfo{Title: r.Title, By: who, Deliverables: deliverables[r.NodeID]}})
 	}
 	for i := range proposals {
 		p := proposals[i]
@@ -242,4 +268,18 @@ func inboxNamesNode(ids []NodeID, id NodeID) bool {
 		}
 	}
 	return false
+}
+
+func idxNodeMissing(names map[NodeID]string, id NodeID) bool {
+	_, ok := names[id]
+	return !ok
+}
+
+func firstNonEmptyStr(vs ...string) string {
+	for _, v := range vs {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }

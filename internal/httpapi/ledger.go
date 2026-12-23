@@ -82,6 +82,7 @@ var ledgerPostKinds = map[core.LedgerKind]bool{
 	core.LedgerReview: true, core.LedgerFinding: true, core.LedgerFindingStatus: true,
 	core.LedgerDecision: true, core.LedgerDecisionAnswer: true, core.LedgerChangeNote: true,
 	core.LedgerClaim: true, core.LedgerMerge: true, core.LedgerAmendment: true, core.LedgerAcknowledge: true,
+	core.LedgerReport: true,
 }
 
 func postLedger(idx *core.Index) http.HandlerFunc {
@@ -103,5 +104,29 @@ func postLedger(idx *core.Index) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusCreated, out)
+	}
+}
+
+type promoteBody struct {
+	RecordID  string `json:"record_id"`
+	Path      string `json:"path"`
+	Overwrite bool   `json:"overwrite"`
+}
+
+// postPromote serves POST /ledger/promote: a human writes a report's body to one of its node's
+// deliverable paths. It is a human action; overwrite is allowed here and not over MCP.
+func postPromote(idx *core.Index) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body promoteBody
+		if err := decodeJSON(r, &body); err != nil {
+			writeBadRequest(w, err)
+			return
+		}
+		rec, err := idx.PromoteReport(core.PromoteOptions{ReportID: body.RecordID, Path: body.Path, Overwrite: body.Overwrite, By: "ui", Actor: "human", Role: "human"})
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, rec)
 	}
 }

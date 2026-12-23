@@ -115,3 +115,33 @@ func TestSelfReportedPassNeedsAnAmbitOrCIRecordForArchitectDone(t *testing.T) {
 		t.Fatalf("an ambit-run pass at the same commit corroborates: %v", err)
 	}
 }
+
+func TestInboxListsUnpromotedReportsOnly(t *testing.T) {
+	idx, _ := ledgerNode(t, func(in *CreateInput) { in.Deliverables = []string{"docs/spike.md"} })
+	rep, err := idx.AppendLedger(LedgerRecord{Kind: LedgerReport, NodeID: "svc", Title: "Spike", Text: "body", Actor: "agent-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := idx.Inbox(InboxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *InboxRow
+	for i := range rows {
+		if rows[i].Kind == InboxReport {
+			got = &rows[i]
+		}
+	}
+	if got == nil || got.Key != rep.ID || got.Report == nil || got.Report.By != "agent-a" || len(got.Report.Deliverables) != 1 || got.Assignee != AssigneeHuman {
+		t.Fatalf("%+v", rows)
+	}
+	if _, err := idx.PromoteReport(PromoteOptions{ReportID: rep.ID, Path: "docs/spike.md"}); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ = idx.Inbox(InboxOptions{})
+	for _, r := range rows {
+		if r.Kind == InboxReport {
+			t.Fatalf("a promoted report is no longer waiting: %+v", r)
+		}
+	}
+}

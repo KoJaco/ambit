@@ -42,7 +42,7 @@ func TestBriefExportNodeAndAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), briefMarker) || !strings.Contains(string(body), "make test") || !strings.Contains(string(body), "rely on you") {
+	if !strings.Contains(string(body), briefMarker) || !strings.Contains(string(body), "make test") || !strings.Contains(string(body), "rely on you") || !strings.Contains(string(body), "ambit mcp --node api") {
 		t.Fatalf("brief:\n%s", body)
 	}
 	out.Reset()
