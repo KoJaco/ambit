@@ -202,9 +202,10 @@ func worktreeState(dir string) (dirty bool, diffHash string) {
 	return true, hex.EncodeToString(sum[:])[:12]
 }
 
-// stampCheckout fills the commit, dirty flag and diff hash of an observation made in the
-// checkout at dir. A dirty tree is recorded, never refused.
-func stampCheckout(r *LedgerRecord, dir string) {
+// stampObservation fills the commit, dirty flag and diff hash of an observation made in the
+// checkout at dir, and the commit range of the node's attributed commits when it has any. A
+// dirty tree is recorded, never refused. Call it with idx.mu held.
+func (idx *Index) stampObservation(r *LedgerRecord, dir string) {
 	if dir == "" {
 		return
 	}
@@ -212,4 +213,9 @@ func stampCheckout(r *LedgerRecord, dir string) {
 		r.Commit = head
 	}
 	r.Dirty, r.DiffHash = worktreeState(dir)
+	if r.NodeID != "" {
+		if rng, _ := attributedRange(dir, idx.Trunk, "", r.NodeID); rng != nil {
+			r.CommitRange = rng
+		}
+	}
 }

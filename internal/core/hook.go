@@ -18,8 +18,22 @@ else
 fi
 `
 
-// InstallHook writes a pre-commit hook that runs ` + "`ambit check`" + ` via PATH or
-// npx. An existing hook is left unchanged.
+// trailerHookScript stamps the Ambit commit trailers (see StampTrailers). It never fails a
+// commit: without ambit or npx on the machine it does nothing.
+const trailerHookScript = `#!/bin/sh
+if command -v ambit >/dev/null 2>&1; then
+  ambit trailer "$1" "$2" || true
+elif command -v npx >/dev/null 2>&1; then
+  npx --yes @kojaco/ambit trailer "$1" "$2" || true
+fi
+exit 0
+`
+
+// InstallHook writes the pre-commit hook (runs `ambit check`) and the prepare-commit-msg hook
+// (adds the Ambit-Node commit trailer) via PATH or npx. A hook that already exists is left
+// unchanged; the others are still written, and the error names what was refused. Hooks live
+// in the repository's shared hooks directory (core.hooksPath is honoured), so every worktree
+// of the repository gets them.
 func InstallHook(dir string) error {
 	if dir == "" {
 		dir = "."
@@ -28,13 +42,26 @@ func InstallHook(dir string) error {
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(hooks, "pre-commit")
-	if _, err := os.Stat(path); err == nil {
-		return fmt.Errorf("refused to overwrite %s", path)
-	} else if !os.IsNotExist(err) {
-		return err
+	var refused []string
+	for _, h := range []struct{ name, script string }{{"pre-commit", hookScript}, {"prepare-commit-msg", trailerHookScript}} {
+		path := filepath.Join(hooks, h.name)
+		if _, err := os.Stat(path); err == nil {
+			refused = append(refused, path)
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if err := os.MkdirAll(hooks, 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, []byte(h.script), 0o755); err != nil {
+			return err
+		}
 	}
-	return os.WriteFile(path, []byte(hookScript), 0o755)
+	if len(refused) > 0 {
+		return fmt.Errorf("refused to overwrite %s", strings.Join(refused, ", "))
+	}
+	return nil
 }
 
 func gitPath(dir, name string) (string, error) {

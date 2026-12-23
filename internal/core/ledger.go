@@ -834,7 +834,7 @@ func (idx *Index) RecordVerifyRun(rep VerifyReport, by string) ([]LedgerRecord, 
 	for _, r := range rep.Results {
 		state, why := observationState(r.Status, r.Reason)
 		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, State: state, Reason: why, NodeID: rep.NodeID, By: by, Command: r.Command, DurationMS: r.DurationMS, Fingerprint: rep.Fingerprint}
-		stampCheckout(&rec, rep.Dir)
+		idx.stampObservation(&rec, rep.Dir)
 		rec, err := idx.appendLedgerLocked(rec)
 		if err != nil {
 			return out, err
@@ -1042,7 +1042,9 @@ func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by st
 		}
 	}
 	rec.State, rec.Reason = observationState(status, why)
-	stampCheckout(&rec, rep.Dir)
+	idx.mu.Lock()
+	idx.stampObservation(&rec, rep.Dir)
+	idx.mu.Unlock()
 	out, err := idx.AppendLedger(rec)
 	if err != nil {
 		return nil, err
