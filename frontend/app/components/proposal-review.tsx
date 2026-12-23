@@ -13,6 +13,7 @@ import {
     Eye,
     EyeOff,
     ListChecks,
+    Trash2,
     TriangleAlert,
     XCircle,
 } from "lucide-react";
@@ -64,7 +65,7 @@ import {
 } from "../proposal-meta";
 import { usePanelPresence } from "../hooks/use-panel-presence";
 import { ReviewOpActions } from "./review-op-actions";
-import { sheetCardClass } from "./sheet";
+import { Chip, IconButton, SheetCard, SheetSection } from "./sheet-ui";
 
 type DetailSelection = { proposalId: string; index: number };
 
@@ -75,6 +76,7 @@ export function ProposalReview({
     onClose,
     onPendingChange,
     onPreviewChange,
+    onPreviewRequest,
     onHighlight,
     highlightKey,
     openItem,
@@ -88,6 +90,8 @@ export function ProposalReview({
     onPendingChange?: (ids: string[]) => void;
     // Proposals whose "Preview on canvas" is on (empty while the panel is closed).
     onPreviewChange?: (diffs: ProposalDiff[]) => void;
+    // The user chose Preview on a proposal: the host closes the panel and shows its change.
+    onPreviewRequest?: (diff: ProposalDiff) => void;
     // The op a row (or the open detail) points at; null when nothing does.
     onHighlight?: (key: string | null) => void;
     // The op the canvas currently points at, so its row can show it too.
@@ -106,8 +110,10 @@ export function ProposalReview({
     // Proposals whose per-change accept/reject controls are shown; collapsed by default.
     // Proposal whose accept-all is waiting on the stale-operations confirmation.
     const [allPrompt, setAllPrompt] = useState<string | null>(null);
-    const [individual, setIndividual] = useState<Record<string, boolean>>({});
+    // Which proposal's changes list is open; unset means open when it has three changes or fewer.
+    const [changesOpen, setChangesOpen] = useState<Record<string, boolean>>({});
     const [loaded, setLoaded] = useState(false);
+    const [fullDetailsOpen, setFullDetailsOpen] = useState(false);
     // Row that opened the detail view, so Back can return focus to it.
     const openedFrom = useRef<string | null>(null);
     const detailHeading = useRef<HTMLHeadingElement>(null);
@@ -116,10 +122,9 @@ export function ProposalReview({
     const wasDetail = useRef(false);
     const pendingCallback = useRef(onPendingChange);
     pendingCallback.current = onPendingChange;
-    // Per-proposal "Preview on canvas" choice; until chosen it is on only for a lone pending proposal.
-    const [previewChoice, setPreviewChoice] = useState<Record<string, boolean>>(
-        {},
-    );
+    // The proposal the user chose to preview on the canvas. Until one is chosen, a lone pending
+    // proposal previews by itself.
+    const [previewId, setPreviewId] = useState<string | null>(null);
     const pendingProposals = summaries.filter(
         (proposal) =>
             !proposal.unreadable &&
@@ -128,7 +133,10 @@ export function ProposalReview({
             ),
     );
     const previewOn = (id: string) =>
-        previewChoice[id] ?? pendingProposals.length === 1;
+        previewId !== null
+            ? previewId === id
+            : pendingProposals.length === 1 &&
+              pendingProposals[0].proposal_id === id;
     const previewKey = pendingProposals
         .filter((proposal) => previewOn(proposal.proposal_id))
         .map((proposal) => proposal.proposal_id)
@@ -137,14 +145,18 @@ export function ProposalReview({
     previewCallback.current = onPreviewChange;
     useEffect(() => {
         if (!loaded) return;
-        const ids = !open || !previewKey ? [] : previewKey.split("\0");
+        // An explicit choice keeps previewing while the panel is closed, so the canvas can be seen.
+        const ids =
+            (!open && previewId === null) || !previewKey
+                ? []
+                : previewKey.split("\0");
         previewCallback.current?.(
             ids
                 .map((id) => diffs[id])
                 .filter((diff): diff is ProposalDiff => !!diff),
         );
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [loaded, open, previewKey, diffs]);
+    }, [loaded, open, previewKey, previewId, diffs]);
     const highlightCallback = useRef(onHighlight);
     highlightCallback.current = onHighlight;
     useEffect(() => {
@@ -458,14 +470,13 @@ export function ProposalReview({
             {detail && detailOp ? (
                 <div className="animate-in slide-in-from-right-4 flex min-h-0 flex-col gap-3 duration-200">
                     <div className="flex items-center gap-2">
-                        <button
-                            type="button"
-                            className="inline-flex min-h-6 items-center gap-1 rounded text-xs text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring"
+                        <IconButton
+                            label="Back to Review"
+                            tooltip="Back (Esc)"
+                            icon={ChevronLeft}
                             onClick={() => setDetail(null)}
-                        >
-                            <ChevronLeft className="size-4" aria-hidden />
-                            Review
-                        </button>
+                        />
+                        <span className="text-base font-semibold">Review</span>
                         {changeSetLabel(
                             diffs[detail.proposalId]?.change_set,
                         ) ? (
@@ -476,7 +487,11 @@ export function ProposalReview({
                             />
                         ) : null}
                         <span className="ml-auto">
-                            <PanelHeaderActions />
+                            <PanelHeaderActions
+                                onClose={onClose}
+                                closeLabel="Close Review"
+                                hideToggle
+                            />
                         </span>
                     </div>
                     <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
@@ -509,19 +524,25 @@ export function ProposalReview({
                                         />
                                     ))}
                                     <ProposalVisual view={view} />
-                                    <details className="text-xs">
-                                        <summary className="cursor-pointer rounded text-foreground/80 focus-visible:outline-2 focus-visible:outline-ring">
-                                            Full details
-                                        </summary>
-                                        <div className="mt-2 flex flex-col gap-2">
-                                            {rest.map((block, i) => (
-                                                <DetailBlockView
-                                                    key={i}
-                                                    block={block}
-                                                />
-                                            ))}
-                                        </div>
-                                    </details>
+                                    {rest.length > 0 ? (
+                                        <SheetSection
+                                            id="review-full-details"
+                                            title="Full details"
+                                            open={fullDetailsOpen}
+                                            onToggle={() =>
+                                                setFullDetailsOpen((o) => !o)
+                                            }
+                                        >
+                                            <div className="flex flex-col gap-2 text-xs">
+                                                {rest.map((block, i) => (
+                                                    <DetailBlockView
+                                                        key={i}
+                                                        block={block}
+                                                    />
+                                                ))}
+                                            </div>
+                                        </SheetSection>
+                                    ) : null}
                                 </>
                             );
                         })()}
@@ -581,30 +602,23 @@ export function ProposalReview({
             ) : (
                 <>
                     <div
-                        className="flex shrink-0 items-center justify-between"
+                        className="flex shrink-0 items-center justify-between gap-2"
                         onPointerDown={() => onFocus?.()}
                     >
                         <h2
                             id="review-heading"
                             tabIndex={-1}
-                            className="flex items-center gap-2 font-semibold outline-none focus-visible:outline-2 focus-visible:outline-ring"
+                            className="text-base font-semibold outline-none focus-visible:outline-2 focus-visible:outline-ring"
                         >
-                            Review
-                            <span
-                                className={clsx(
-                                    "rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium",
-                                    accentText,
-                                )}
-                            >
-                                {summaries.length}{" "}
-                                {summaries.length === 1
-                                    ? "proposal"
-                                    : "proposals"}
+                            Review{" "}
+                            <span className="font-normal text-muted-foreground">
+                                ({summaries.length})
                             </span>
                         </h2>
                         <PanelHeaderActions
                             onClose={onClose}
                             closeLabel="Close Review"
+                            hideToggle
                         />
                     </div>
                     {error ? (
@@ -612,7 +626,7 @@ export function ProposalReview({
                     ) : null}
                     <div
                         ref={listRef}
-                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-1"
+                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-1"
                     >
                         {summaries.map((proposal) => {
                             const diff = diffs[proposal.proposal_id];
@@ -631,237 +645,208 @@ export function ProposalReview({
                                 diff ?? emptyDiff(proposal),
                                 fetchedNodeNames,
                             );
-                            const showIndividual =
-                                !!individual[proposal.proposal_id];
+                            const title = proposal.unreadable
+                                ? `Unreadable ${proposal.proposal_id}`
+                                : proposal.summary ||
+                                  `${proposal.source} ${proposal.proposal_id}`;
+                            const changesId = `changes-${proposal.proposal_id}`;
+                            const listOpen =
+                                changesOpen[proposal.proposal_id] ??
+                                rows.length <= 3;
+                            const previewing =
+                                previewOn(proposal.proposal_id);
                             return (
-                                <section
+                                <SheetCard
+                                    as="section"
                                     key={proposal.proposal_id}
                                     aria-labelledby={`proposal-title-${proposal.proposal_id}`}
-                                    className={sheetCardClass}
                                 >
-                                    <header className="sticky top-0 z-10 flex flex-col gap-2.5 rounded-t-2xl border-b border-border p-3 backdrop-blur">
-                                        <div className="flex flex-col gap-1">
-                                            <div className="flex-row flex justify-between items-start">
-                                                <h3
-                                                    id={`proposal-title-${proposal.proposal_id}`}
-                                                    className="text-sm leading-snug font-semibold break-words whitespace-normal"
-                                                >
-                                                    {proposal.unreadable
-                                                        ? `Unreadable ${proposal.proposal_id}`
-                                                        : proposal.summary ||
-                                                          `${proposal.source} ${proposal.proposal_id}`}
-                                                </h3>
-                                                {!proposal.unreadable &&
-                                                pending > 0 ? (
-                                                    <button
-                                                        type="button"
-                                                        aria-pressed={previewOn(
-                                                            proposal.proposal_id,
-                                                        )}
-                                                        className={clsx(
-                                                            "inline-flex min-h-8 w-fit items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                                                            previewOn(
-                                                                proposal.proposal_id,
-                                                            )
-                                                                ? "border-foreground/70 bg-accent text-foreground"
-                                                                : "border-border text-foreground/80",
-                                                        )}
+                                    <header className="flex flex-col gap-2 p-3">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <h3
+                                                id={`proposal-title-${proposal.proposal_id}`}
+                                                className="min-w-0 text-sm leading-snug font-semibold break-words whitespace-normal"
+                                            >
+                                                {title}
+                                            </h3>
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                {proposal.unreadable ? (
+                                                    <IconButton
+                                                        label={`Delete ${proposal.proposal_id}`}
+                                                        icon={Trash2}
+                                                        tone="danger"
+                                                        disabled={busy}
                                                         onClick={() =>
-                                                            setPreviewChoice(
-                                                                (current) => ({
-                                                                    ...current,
-                                                                    [proposal.proposal_id]:
-                                                                        !previewOn(
-                                                                            proposal.proposal_id,
-                                                                        ),
-                                                                }),
+                                                            void run(
+                                                                async () => {
+                                                                    await deleteProposal(
+                                                                        proposal.proposal_id,
+                                                                    );
+                                                                    setSummaries(
+                                                                        (
+                                                                            current,
+                                                                        ) =>
+                                                                            current.filter(
+                                                                                (
+                                                                                    item,
+                                                                                ) =>
+                                                                                    item.proposal_id !==
+                                                                                    proposal.proposal_id,
+                                                                            ),
+                                                                    );
+                                                                },
                                                             )
                                                         }
-                                                    >
-                                                        {previewOn(
-                                                            proposal.proposal_id,
-                                                        ) ? (
-                                                            <Eye
-                                                                className="size-4"
-                                                                aria-hidden
-                                                            />
-                                                        ) : (
-                                                            <EyeOff
-                                                                className="size-4"
-                                                                aria-hidden
-                                                            />
-                                                        )}
-                                                        Preview
-                                                    </button>
+                                                    />
+                                                ) : pending > 0 ? (
+                                                    <>
+                                                        <IconButton
+                                                            label={`Preview ${truncateLabel(title)} on the canvas`}
+                                                            tooltip="Preview on canvas"
+                                                            icon={
+                                                                previewing
+                                                                    ? Eye
+                                                                    : EyeOff
+                                                            }
+                                                            pressed={previewing}
+                                                            onClick={() => {
+                                                                if (
+                                                                    previewId ===
+                                                                    proposal.proposal_id
+                                                                ) {
+                                                                    // Already previewing by choice: this turns it off.
+                                                                    setPreviewId(
+                                                                        null,
+                                                                    );
+                                                                    return;
+                                                                }
+                                                                setPreviewId(
+                                                                    proposal.proposal_id,
+                                                                );
+                                                                if (diff)
+                                                                    onPreviewRequest?.(
+                                                                        diff,
+                                                                    );
+                                                            }}
+                                                        />
+                                                        <IconButton
+                                                            id={`accept-all-${proposal.proposal_id}`}
+                                                            label={`Accept all changes in ${truncateLabel(title)}`}
+                                                            tooltip="Accept all"
+                                                            icon={ListChecks}
+                                                            tone="primary"
+                                                            disabled={busy}
+                                                            onClick={() => {
+                                                                const plan =
+                                                                    acceptAllPlan(
+                                                                        rows,
+                                                                    );
+                                                                // Stale operations are skipped by accept-all: say so before it runs.
+                                                                if (
+                                                                    plan.skip >
+                                                                    0
+                                                                ) {
+                                                                    setAllPrompt(
+                                                                        proposal.proposal_id,
+                                                                    );
+                                                                    return;
+                                                                }
+                                                                void runAcceptAll(
+                                                                    proposal,
+                                                                    diff,
+                                                                );
+                                                            }}
+                                                        />
+                                                        <IconButton
+                                                            label={`Reject all changes in ${truncateLabel(title)}`}
+                                                            tooltip="Reject all"
+                                                            icon={XCircle}
+                                                            tone="danger"
+                                                            disabled={busy}
+                                                            onClick={() =>
+                                                                void run(
+                                                                    async () => {
+                                                                        await rejectAll(
+                                                                            proposal.proposal_id,
+                                                                        );
+                                                                        await reloadOne(
+                                                                            proposal.proposal_id,
+                                                                            setSummaries,
+                                                                            setDiffs,
+                                                                        );
+                                                                    },
+                                                                )
+                                                            }
+                                                        />
+                                                    </>
                                                 ) : null}
                                             </div>
-                                            {proposal.error ? (
-                                                <p className="text-xs text-destructive">
-                                                    {proposal.error}
-                                                </p>
-                                            ) : (
-                                                <div className="flex flex-col gap-1">
-                                                    <p className="text-sm font-medium text-foreground">
-                                                        {line.headline}
-                                                    </p>
-                                                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                                                        <span
-                                                            className={clsx(
-                                                                "rounded-full px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide",
-                                                                origin === "You"
-                                                                    ? "bg-muted"
-                                                                    : clsx(
-                                                                          "bg-primary/10",
-                                                                          accentText,
-                                                                      ),
-                                                            )}
-                                                        >
-                                                            {origin}
-                                                        </span>
-                                                        <span>
-                                                            {line.source}
-                                                        </span>
-                                                        {changeSetLabel(
-                                                            proposal.change_set,
-                                                        ) ? (
-                                                            <ChangeSetChip
-                                                                value={changeSetLabel(
-                                                                    proposal.change_set,
-                                                                )}
-                                                            />
-                                                        ) : null}
-                                                        {/* Id and age wrap together, never leaving a lone separator. */}
-                                                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                                                            <code
-                                                                className="font-mono text-[11px]"
-                                                                title="Proposal id"
-                                                            >
-                                                                {
-                                                                    proposal.proposal_id
-                                                                }
-                                                            </code>
-                                                            {proposalAge(
-                                                                proposal.created_at,
-                                                            ) ? (
-                                                                <>
-                                                                    <span
-                                                                        aria-hidden
-                                                                    >
-                                                                        ·
-                                                                    </span>
-                                                                    <time
-                                                                        dateTime={
-                                                                            proposal.created_at
-                                                                        }
-                                                                        title={proposalTimestamp(
-                                                                            proposal.created_at,
-                                                                        )}
-                                                                    >
-                                                                        {proposalAge(
-                                                                            proposal.created_at,
-                                                                        )}
-                                                                    </time>
-                                                                </>
-                                                            ) : null}
-                                                        </span>
-                                                    </p>
-                                                    {line.staleCount > 0 ? (
-                                                        <p className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-                                                            <TriangleAlert
-                                                                className="size-3.5 shrink-0"
-                                                                aria-hidden
-                                                            />
-                                                            {line.staleCount}{" "}
-                                                            out of date: the
-                                                            model changed since
-                                                            this was proposed
-                                                        </p>
-                                                    ) : null}
-                                                </div>
-                                            )}
                                         </div>
-                                        {proposal.unreadable ? (
-                                            <button
-                                                type="button"
-                                                className={outlineButton}
-                                                disabled={busy}
-                                                onClick={() =>
-                                                    void run(async () => {
-                                                        await deleteProposal(
-                                                            proposal.proposal_id,
-                                                        );
-                                                        setSummaries(
-                                                            (current) =>
-                                                                current.filter(
-                                                                    (item) =>
-                                                                        item.proposal_id !==
-                                                                        proposal.proposal_id,
-                                                                ),
-                                                        );
-                                                    })
-                                                }
-                                            >
-                                                Delete
-                                            </button>
-                                        ) : (
-                                            <div className="flex gap-2">
-                                                <button
-                                                    type="button"
-                                                    id={`accept-all-${proposal.proposal_id}`}
-                                                    className={primaryButton}
-                                                    disabled={
-                                                        busy || pending === 0
-                                                    }
-                                                    onClick={() => {
-                                                        const plan =
-                                                            acceptAllPlan(rows);
-                                                        // Stale operations are skipped by accept-all: say so before it runs.
-                                                        if (plan.skip > 0) {
-                                                            setAllPrompt(
-                                                                proposal.proposal_id,
-                                                            );
-                                                            return;
-                                                        }
-                                                        void runAcceptAll(
-                                                            proposal,
-                                                            diff,
-                                                        );
-                                                    }}
-                                                >
-                                                    <ListChecks
-                                                        className="size-4"
-                                                        aria-hidden
-                                                    />
-                                                    Accept all
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className={outlineButton}
-                                                    aria-label={`Reject all changes in ${truncateLabel(proposal.summary || proposal.proposal_id)}`}
-                                                    disabled={
-                                                        busy || pending === 0
-                                                    }
-                                                    onClick={() =>
-                                                        void run(async () => {
-                                                            await rejectAll(
-                                                                proposal.proposal_id,
-                                                            );
-                                                            await reloadOne(
-                                                                proposal.proposal_id,
-                                                                setSummaries,
-                                                                setDiffs,
-                                                            );
-                                                        })
+                                        {proposal.error ? (
+                                            <p className="text-xs text-destructive">
+                                                {proposal.error}
+                                            </p>
+                                        ) : proposal.unreadable ? null : (
+                                            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                                <Chip
+                                                    tone={
+                                                        origin === "You"
+                                                            ? "muted"
+                                                            : "primary"
                                                     }
                                                 >
-                                                    <XCircle
-                                                        className="size-4"
-                                                        aria-hidden
+                                                    {origin}
+                                                </Chip>
+                                                {changeSetLabel(
+                                                    proposal.change_set,
+                                                ) ? (
+                                                    <ChangeSetChip
+                                                        value={changeSetLabel(
+                                                            proposal.change_set,
+                                                        )}
                                                     />
-                                                    Reject all
-                                                </button>
-                                            </div>
+                                                ) : null}
+                                                {/* Id and age wrap together, never leaving a lone separator. */}
+                                                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                                                    <code
+                                                        className="font-mono text-[11px]"
+                                                        title="Proposal id"
+                                                    >
+                                                        {proposal.proposal_id}
+                                                    </code>
+                                                    {proposalAge(
+                                                        proposal.created_at,
+                                                    ) ? (
+                                                        <>
+                                                            <span aria-hidden>
+                                                                ·
+                                                            </span>
+                                                            <time
+                                                                dateTime={
+                                                                    proposal.created_at
+                                                                }
+                                                                title={proposalTimestamp(
+                                                                    proposal.created_at,
+                                                                )}
+                                                            >
+                                                                {proposalAge(
+                                                                    proposal.created_at,
+                                                                )}
+                                                            </time>
+                                                        </>
+                                                    ) : null}
+                                                </span>
+                                            </p>
                                         )}
+                                        {line.staleCount > 0 ? (
+                                            <p className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+                                                <TriangleAlert
+                                                    className="size-3.5 shrink-0"
+                                                    aria-hidden
+                                                />
+                                                {line.staleCount} out of date
+                                            </p>
+                                        ) : null}
                                         {allPrompt === proposal.proposal_id ? (
                                             <AcceptAllPrompt
                                                 plan={acceptAllPlan(rows)}
@@ -876,7 +861,7 @@ export function ProposalReview({
                                                 }}
                                                 onReviewOne={() => {
                                                     setAllPrompt(null);
-                                                    setIndividual(
+                                                    setChangesOpen(
                                                         (current) => ({
                                                             ...current,
                                                             [proposal.proposal_id]: true,
@@ -896,7 +881,7 @@ export function ProposalReview({
                                     {skipped[proposal.proposal_id]?.length ? (
                                         <p
                                             role="status"
-                                            className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-400"
+                                            className="px-3 pb-2 text-xs text-amber-700 dark:text-amber-400"
                                         >
                                             Skipped{" "}
                                             {skipped[proposal.proposal_id]
@@ -908,72 +893,52 @@ export function ProposalReview({
                                         </p>
                                     ) : null}
                                     {proposal.unreadable ? null : (
-                                        <div className="flex flex-col gap-2 p-2">
-                                            <button
-                                                type="button"
-                                                aria-pressed={showIndividual}
-                                                className={clsx(
-                                                    "inline-flex w-fit items-center gap-1 rounded-md border px-1.5 py-1 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
-                                                    showIndividual
-                                                        ? "border-foreground/70 bg-accent text-foreground"
-                                                        : "border-transparent text-foreground/80",
-                                                )}
-                                                onClick={() =>
-                                                    setIndividual(
+                                        <div className="px-2 pb-2">
+                                            <SheetSection
+                                                id={changesId}
+                                                title={`Changes (${rows.length})`}
+                                                open={listOpen}
+                                                onToggle={() =>
+                                                    setChangesOpen(
                                                         (current) => ({
                                                             ...current,
                                                             [proposal.proposal_id]:
-                                                                !current[
-                                                                    proposal
-                                                                        .proposal_id
-                                                                ],
+                                                                !listOpen,
                                                         }),
                                                     )
                                                 }
                                             >
-                                                {showIndividual ? (
-                                                    <Check
-                                                        className="size-4"
-                                                        aria-hidden
-                                                    />
-                                                ) : (
-                                                    <ListChecks
-                                                        className="size-4"
-                                                        aria-hidden
-                                                    />
-                                                )}
-                                                Review individually
-                                            </button>
-                                            <div className="flex flex-col gap-3">
-                                                {sections.map((section) => (
-                                                    <section
-                                                        key={section.key}
-                                                        aria-labelledby={`sec-${proposal.proposal_id}-${section.key}`}
-                                                        className="flex flex-col gap-1.5"
-                                                    >
-                                                        <h4
-                                                            id={`sec-${proposal.proposal_id}-${section.key}`}
-                                                            className="text-[11px] font-bold tracking-wider text-foreground/75 uppercase"
+                                                <div className="flex flex-col gap-3">
+                                                    {sections.map((section) => (
+                                                        <section
+                                                            key={section.key}
+                                                            aria-labelledby={`sec-${proposal.proposal_id}-${section.key}`}
+                                                            className="flex flex-col gap-1.5"
                                                         >
-                                                            {section.title}
-                                                        </h4>
-                                                        <ul className="flex flex-col">
-                                                            {section.items.map(
-                                                                (item) =>
-                                                                    renderRow(
-                                                                        proposal.proposal_id,
-                                                                        diff,
-                                                                        item,
-                                                                        showIndividual,
-                                                                    ),
-                                                            )}
-                                                        </ul>
-                                                    </section>
-                                                ))}
-                                            </div>
+                                                            <h4
+                                                                id={`sec-${proposal.proposal_id}-${section.key}`}
+                                                                className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
+                                                            >
+                                                                {section.title}
+                                                            </h4>
+                                                            <ul className="flex flex-col">
+                                                                {section.items.map(
+                                                                    (item) =>
+                                                                        renderRow(
+                                                                            proposal.proposal_id,
+                                                                            diff,
+                                                                            item,
+                                                                            true,
+                                                                        ),
+                                                                )}
+                                                            </ul>
+                                                        </section>
+                                                    ))}
+                                                </div>
+                                            </SheetSection>
                                         </div>
                                     )}
-                                </section>
+                                </SheetCard>
                             );
                         })}
                     </div>

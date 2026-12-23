@@ -10,7 +10,7 @@ import { ModeToggle } from "~/components/ui/mode-toggle";
 import { ReactFlowProvider } from "@xyflow/react";
 import { UIProvider } from "../components/ui-context";
 import { useParams, useLocation, useNavigate } from "react-router";
-import { subscribeEvents } from "../api";
+import { getNode, subscribeEvents } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import ScreenSizeAlert from "../components/ScreenSizeAlert";
 import { ProposalReview } from "../components/proposal-review";
@@ -18,7 +18,8 @@ import { RightRailStack, type RightRailFront } from "../components/right-rail-st
 import { EdgeActions } from "../components/edge-actions";
 import type { ProposalDiff, Relationship } from "../api";
 import type { CanvasPreview } from "../ghost-preview";
-import { readGoToSelect } from "../method-ui";
+import { containingLevelHref, readGoToSelect } from "../method-ui";
+import { previewTarget } from "../proposal-preview";
 import { returnNodeIdAfterDelete } from "../relationship-breadcrumb";
 import {
     floatingToggleMode,
@@ -102,6 +103,19 @@ export default function Home() {
     }, [reviewMounted]);
     // Whether the Review panel is shown. Closing it keeps the proposals; the toolbar badge reopens it.
     const [reviewOpen, setReviewOpen] = useState(true);
+    // Preview on a proposal: close Review so the canvas is clear, then go to the level that holds the change.
+    async function showPreview(diff: ProposalDiff) {
+        setReviewOpen(false);
+        setFrontPanel("inspector");
+        const target = previewTarget(diff);
+        if (!target) return;
+        try {
+            const parentId = target.kind === "level" ? target.parentId : ((await getNode(target.id)).parent_id ?? null);
+            navigate(containingLevelHref(parentId));
+        } catch {
+            // The node may not exist yet; stay on this level.
+        }
+    }
     function showReview() {
         setReviewOpen(true);
         setFrontPanel("review");
@@ -226,7 +240,7 @@ export default function Home() {
                         onRedo={historyView.canRedo && !historyView.busy ? () => void stepHistory("redo") : undefined}
                         undoLabel={historyView.undoLabel}
                         redoLabel={historyView.redoLabel}
-                        externalVersion={refreshKey}
+                        externalVersion={refreshKey + proposalRefreshKey}
                         reviewCount={pendingReviewIds.length}
                         onOpenReview={() => {
                             showReview();
@@ -271,6 +285,23 @@ export default function Home() {
                     aria-live="polite"
                     className="pointer-events-none absolute bottom-20 left-1/2 z-50 w-max max-w-[min(32rem,calc(100%-26rem))] -translate-x-1/2"
                 >
+                    {!reviewOpen && previewDiffs.length > 0 ? (
+                        <div className="pointer-events-auto mb-2 flex items-center justify-center gap-2 rounded-full border border-border bg-card py-1 pr-1 pl-3 text-xs shadow-md">
+                            <span>
+                                Previewing {previewDiffs.length === 1 ? (previewDiffs[0].summary ?? previewDiffs[0].proposal_id) : `${previewDiffs.length} proposals`}
+                            </span>
+                            <button
+                                type="button"
+                                className="inline-flex min-h-7 items-center rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                                onClick={() => {
+                                    showReview();
+                                    window.requestAnimationFrame(() => document.getElementById("review-heading")?.focus());
+                                }}
+                            >
+                                Back to review
+                            </button>
+                        </div>
+                    ) : null}
                     {historyNote ? (
                         <p className="break-words rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground shadow-md">
                             {historyNote}
@@ -331,6 +362,7 @@ export default function Home() {
                             }}
                             onPendingChange={onPendingReview}
                             onPreviewChange={setPreviewDiffs}
+                            onPreviewRequest={showPreview}
                             onHighlight={setHighlightKey}
                             highlightKey={highlightKey}
                             openItem={openItem}

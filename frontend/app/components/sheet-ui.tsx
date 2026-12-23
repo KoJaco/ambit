@@ -71,18 +71,21 @@ export function IconButton({
     label,
     icon: Icon,
     tone = "plain",
+    tooltip,
     pressed,
     buttonRef,
     ...rest
 }: {
     label: string;
     icon: LucideIcon;
-    tone?: "plain" | "primary" | "danger";
+    tone?: "plain" | "primary" | "danger" | "success" | "warning";
+    // Shorter tooltip when the accessible name carries more (for example the item acted on).
+    tooltip?: string;
     pressed?: boolean;
     buttonRef?: Ref<HTMLButtonElement>;
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label">) {
     return (
-        <Tooltip label={label}>
+        <Tooltip label={tooltip ?? label}>
             <button
                 ref={buttonRef}
                 type="button"
@@ -93,6 +96,8 @@ export function IconButton({
                     "inline-flex size-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50",
                     tone === "primary" && "bg-primary text-primary-foreground hover:opacity-90",
                     tone === "danger" && "text-destructive hover:bg-destructive/10",
+                    tone === "success" && "text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400",
+                    tone === "warning" && "text-amber-700 hover:bg-amber-500/10 dark:text-amber-400",
                     tone === "plain" && (pressed ? "bg-accent text-foreground ring-1 ring-inset ring-border" : "text-foreground hover:bg-accent hover:ring-1 hover:ring-inset hover:ring-border"),
                     rest.className,
                 )}

@@ -1,6 +1,6 @@
 import clsx from "clsx";
 import { Check, X } from "lucide-react";
-import { Tooltip } from "./tooltip";
+import { IconButton } from "./sheet-ui";
 
 export function ReviewOpActions({
     canAccept,
@@ -20,43 +20,33 @@ export function ReviewOpActions({
     label: string;
     className?: string;
 }) {
+    const acceptText = needsConfirm ? "Apply over newer edit" : "Accept";
     return (
         <div className={clsx("flex gap-1", className)}>
             {canAccept ? (
-                <Tooltip label={needsConfirm ? "Apply over newer edit" : "Accept"}>
-                <button
-                    type="button"
-                    className={clsx(
-                        "inline-flex size-7 items-center justify-center rounded-md hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary",
-                        needsConfirm
-                            ? "text-amber-700 dark:text-amber-400"
-                            : "text-emerald-600",
-                    )}
+                <IconButton
+                    label={`${acceptText}: ${label}`}
+                    tooltip={acceptText}
+                    icon={Check}
+                    tone={needsConfirm ? "warning" : "success"}
                     disabled={busy}
-                    aria-label={`${needsConfirm ? "Apply over newer edit" : "Accept"}: ${label}`}
                     onClick={(event) => {
                         event.stopPropagation();
                         onAccept();
                     }}
-                >
-                    <Check className="size-4" aria-hidden />
-                </button>
-                </Tooltip>
+                />
             ) : null}
-            <Tooltip label="Reject">
-            <button
-                type="button"
-                className="inline-flex size-7 items-center justify-center rounded-md text-red-600 hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
+            <IconButton
+                label={`Reject: ${label}`}
+                tooltip="Reject"
+                icon={X}
+                tone="danger"
                 disabled={busy}
-                aria-label={`Reject: ${label}`}
                 onClick={(event) => {
                     event.stopPropagation();
                     onReject();
                 }}
-            >
-                <X className="size-4" aria-hidden />
-            </button>
-            </Tooltip>
+            />
         </div>
     );
 }
