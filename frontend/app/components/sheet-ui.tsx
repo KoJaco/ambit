@@ -17,7 +17,7 @@ export function SheetCard({ as: Tag = "div", className, children, ...rest }: { a
     );
 }
 
-// A card with a header button that expands a body. The chevron sits at the far right.
+// A card surface (border kept, no divider inside) with a header button that expands a body. The chevron sits at the far right.
 export function SheetSection({
     title,
     summary,
@@ -54,7 +54,7 @@ export function SheetSection({
                 <ChevronDownIcon className={clsx("size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} aria-hidden />
             </button>
             <Collapsible open={open} id={id}>
-                <div className="border-t border-border p-3">{children}</div>
+                <div className="px-3 pt-1 pb-3">{children}</div>
             </Collapsible>
         </div>
     );

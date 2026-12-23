@@ -466,6 +466,9 @@ export type GateState = {
 export type BuildItem = {
     id: string;
     name: string;
+    type?: string;
+    icon?: string;
+    color?: string;
     status: string;
     done: boolean;
     wave: number;

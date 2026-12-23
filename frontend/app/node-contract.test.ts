@@ -170,6 +170,11 @@ describe("dependency picker", () => {
         expect(all.map((n) => n.id).sort()).toEqual(["a", "b", "g", "h", "x"]);
     });
 
+    it("keeps the presentation fields so a list can draw the node glyph", async () => {
+        const all = await collectNodes(async () => [{ id: "a", name: "A", type: "service", icon: "server", color: "blue" }]);
+        expect(all[0]).toMatchObject({ id: "a", type: "service", icon: "server", color: "blue" });
+    });
+
     it("toggles and never adds self", () => {
         expect(toggleDependency(["a"], "b", "me")).toEqual(["a", "b"]);
         expect(toggleDependency(["a", "b"], "a", "me")).toEqual(["b"]);

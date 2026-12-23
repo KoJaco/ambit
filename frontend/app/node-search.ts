@@ -1,13 +1,13 @@
 import { labelWithId } from "./inbox";
 
 export type SearchableNode = { id: string; name: string };
-export type SearchHit = SearchableNode & { label: string };
+export type SearchHit<T extends SearchableNode = SearchableNode> = T & { label: string };
 
 // Finds nodes by name or id: exact id first, then id or name prefixes, then any substring.
 // Case-insensitive; at most `limit` hits, ties in the order given.
-export function searchNodes(nodes: SearchableNode[], query: string, limit = 50): SearchHit[] {
+export function searchNodes<T extends SearchableNode>(nodes: T[], query: string, limit = 50): SearchHit<T>[] {
     const q = query.trim().toLowerCase();
-    const scored: { n: SearchableNode; score: number; at: number }[] = [];
+    const scored: { n: T; score: number; at: number }[] = [];
     nodes.forEach((n, at) => {
         const id = n.id.toLowerCase();
         const name = n.name.toLowerCase();

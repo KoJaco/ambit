@@ -24,7 +24,6 @@ import {
     CLASS_LABEL,
     chipDescription,
     defaultWave,
-    earlierWavesNote,
     gateRowLabel,
     groupGates,
     remainingGates,
@@ -35,8 +34,8 @@ import {
 } from "../run-plan";
 import { nextTab } from "../sidebar-tabs";
 import { blockingText } from "../inbox";
-import { Sheet, sheetCardClass } from "./sheet";
-import { CollapsibleSection } from "./collapsible-section";
+import { Sheet } from "./sheet";
+import { NodeRow, SheetCheckbox, SheetSection } from "./sheet-ui";
 import { Notice } from "./notice";
 import { RefreshButton } from "./refresh-button";
 
@@ -45,11 +44,12 @@ const CLASS_ICON: Record<BuildClass, LucideIcon> = {
     "needs-human": UserIcon,
     blocked: LockIcon,
 };
-// Class is carried by icon + label text; the border style repeats it but is never the only cue.
-const CLASS_BORDER: Record<BuildClass, string> = {
-    "agent-parallel": "border-primary",
-    "needs-human": "border-dashed border-foreground",
-    blocked: "border-destructive",
+// Class is carried by the icon and, off the default path, a word; the surface colour repeats it
+// but is never the only cue.
+const CLASS_SURFACE: Record<BuildClass, string> = {
+    "agent-parallel": "border-primary/50 bg-primary/10",
+    "needs-human": "border-dashed border-foreground/50 bg-foreground/5",
+    blocked: "border-destructive/50 bg-destructive/10",
 };
 
 // `state` says in words whether the node can start or is already being worked on.
@@ -63,37 +63,29 @@ function Chip({
     nameOf: (id: string) => string;
 }) {
     const Icon = item.done ? CheckIcon : CLASS_ICON[item.class];
+    // The default (an agent can build it, can start now) needs no words: the icon says it.
+    const quiet = item.class === "agent-parallel";
+    const detail = [
+        item.done ? "Done" : quiet ? "" : CLASS_LABEL[item.class],
+        item.done || state === "Can start now" ? "" : state,
+        item.released && !item.done ? "released by merge" : "",
+    ].filter(Boolean);
+    const blocks = !item.done && (item.blocks_count ?? 0) > 0 ? blockingText(item.blocks_count ?? 0) : "";
     return (
         <li
-            aria-label={[chipDescription(item, nameOf), state]
-                .filter(Boolean)
-                .join(", ")}
-            className={`border-l-2 pl-2 my-0.5 text-sm ${CLASS_BORDER[item.class]} ${item.done ? "opacity-60" : ""}`}
+            aria-label={[chipDescription(item, nameOf), state].filter(Boolean).join(", ")}
+            className={`rounded-[10px] border px-3 py-2 text-sm ${CLASS_SURFACE[item.class]} ${item.done ? "opacity-60" : ""}`}
         >
-            <p
-                className={`break-words font-medium flex items-baseline gap-2 text-foreground ${item.done ? "line-through" : ""}`}
-            >
-                {item.name}
-                {"  "}
-                <span className="font-mono text-[10px] font-normal text-foreground/60">
-                    {item.id}
-                </span>
-            </p>
-            {!item.done && (item.blocks_count ?? 0) > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                    {blockingText(item.blocks_count ?? 0)}
-                </p>
+            <NodeRow
+                node={item}
+                className={item.done ? "line-through" : ""}
+                trailing={<Icon aria-hidden className="size-4 shrink-0 text-foreground/70" />}
+            />
+            {detail.length > 0 || blocks ? (
+                <p className="mt-1 text-xs text-muted-foreground">{[...detail, blocks].filter(Boolean).join(" · ")}</p>
             ) : null}
-            <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-foreground/75">
-                <Icon aria-hidden className="size-3.5" />
-                {item.done ? "Done" : CLASS_LABEL[item.class]}
-                {state ? ` · ${state}` : ""}
-                {item.released && !item.done ? " · released by merge" : ""}
-            </p>
             {item.blocked_by.length > 0 && !item.done ? (
-                <p className="mt-0.5 text-xs break-words">
-                    Blocked by: {item.blocked_by.map(nameOf).join(", ")}
-                </p>
+                <p className="mt-0.5 break-words text-xs">Blocked by: {item.blocked_by.map(nameOf).join(", ")}</p>
             ) : null}
         </li>
     );
@@ -136,11 +128,6 @@ function Waves({
                     No buildable nodes.
                 </p>
             )}
-            {earlierWavesNote(columns) ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                    {earlierWavesNote(columns)}
-                </p>
-            ) : null}
             {current ? (
                 <>
                     <div
@@ -197,12 +184,7 @@ function Waves({
                         aria-labelledby={tabId(current.wave)}
                         className="mt-3"
                     >
-                        <p className="text-xs text-muted-foreground">
-                            Wave {current.wave + 1}: {current.doneCount} of{" "}
-                            {current.items.length} done.{" "}
-                            {waveSummary(plan, current.items)}
-                        </p>
-                        <ul className="mt-2 flex flex-col gap-2">
+                        <ul className="flex flex-col gap-2">
                             {current.items.map((item) => (
                                 <Chip
                                     key={item.id}
@@ -312,8 +294,6 @@ export function RunPlanSheet({
 
     const groups = plan ? groupGates(plan) : [];
     const left = remainingGates(groups);
-    const checkboxClass =
-        "mt-0.5 size-4 shrink-0 accent-[var(--color-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
     return (
         <Sheet
@@ -331,8 +311,7 @@ export function RunPlanSheet({
             returnFocusRef={returnFocusRef}
         >
             <p className="text-sm text-muted-foreground">
-                The advisory build order from dependencies and gates. It never
-                blocks your work.
+    Advisory build order. It never blocks your work.
             </p>
             <p
                 role="status"
@@ -361,26 +340,24 @@ export function RunPlanSheet({
 
             {plan ? (
                 <div
-                    className={`mt-3 flex flex-col gap-3 [&>div]:bg-card [&>div]:shadow, `}
+                    className="mt-3 flex flex-col gap-3"
                 >
-                    <CollapsibleSection
+                    <SheetSection
                         title="Waves"
                         id={`${titleId}-waves`}
-                        maxHeightClass="max-h-none"
                         open={open.waves}
                         onToggle={() => toggleSection("waves")}
                     >
                         <Waves plan={plan} nameOf={nameOf} />
-                    </CollapsibleSection>
+                    </SheetSection>
 
-                    <CollapsibleSection
+                    <SheetSection
                         title={
                             groups.length
                                 ? `Human gates (${left} left)`
                                 : "Human gates"
                         }
                         id={`${titleId}-gates`}
-                        maxHeightClass="max-h-none"
                         open={open.gates}
                         onToggle={() => toggleSection("gates")}
                     >
@@ -412,9 +389,8 @@ export function RunPlanSheet({
                                     {group.rows.map((row) => (
                                         <li key={row.key}>
                                             <label className="flex min-h-6 cursor-pointer items-start gap-2 text-sm">
-                                                <input
-                                                    type="checkbox"
-                                                    className={checkboxClass}
+                                                <SheetCheckbox
+                                                    className="mt-0.5"
                                                     checked={row.cleared}
                                                     onChange={(e) =>
                                                         void toggle(
@@ -438,12 +414,11 @@ export function RunPlanSheet({
                                 </ul>
                             </fieldset>
                         ))}
-                    </CollapsibleSection>
+                    </SheetSection>
 
-                    <CollapsibleSection
+                    <SheetSection
                         title={`Externals (${plan.externals.length})`}
                         id={`${titleId}-externals`}
-                        maxHeightClass="max-h-none"
                         open={open.externals}
                         onToggle={() => toggleSection("externals")}
                     >
@@ -469,7 +444,7 @@ export function RunPlanSheet({
                                 </ul>
                             </>
                         )}
-                    </CollapsibleSection>
+                    </SheetSection>
                 </div>
             ) : null}
         </Sheet>
