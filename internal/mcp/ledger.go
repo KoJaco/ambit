@@ -21,7 +21,7 @@ const (
 	recordDecisionDescription   = "Record an owner decision that is still open: the question and the nodes it affects. The affected nodes cannot be done until answer_decision answers it. Use this instead of leaving the question in chat. " + ledgerGuidance
 	answerDecisionDescription   = "Answer an open decision by id (the owner's answer, and who gave it). " + ledgerGuidance
 	recordChangeNoteDescription = "Record an out-of-scope change made for a node's sake (plumbing, manifests, route mounts, docs): the paths, why, and which nodes it serves, so it is not invisible. " + ledgerGuidance
-	getLedgerDescription        = "Read the evidence ledger. With node_id: that node's records and summary (open findings, open decisions, latest review, latest verify result per command, verify_state). Without: all records. Read-only."
+	getLedgerDescription        = "Read the evidence ledger. With node_id: that node's records and summary (open findings, open decisions, latest review, latest verify result per command, verify_state) and attribution (the commits that carry the node's Ambit-Node trailer; worktree selects the checkout). Without: all records. Read-only."
 )
 
 type recordReviewIn struct {
@@ -73,7 +73,8 @@ type recordChangeNoteIn struct {
 }
 
 type getLedgerIn struct {
-	NodeID string `json:"node_id,omitempty" jsonschema:"limit to one node (or _project for project-wide records)"`
+	NodeID   string `json:"node_id,omitempty" jsonschema:"limit to one node (or _project for project-wide records)"`
+	Worktree string `json:"worktree,omitempty" jsonschema:"with node_id: the git worktree to find the node's commits in; omit for the main checkout"`
 }
 
 type ledgerRecordOut struct {
@@ -83,6 +84,8 @@ type ledgerRecordOut struct {
 type getLedgerOut struct {
 	Records []core.LedgerRecord `json:"records"`
 	Summary *core.LedgerSummary `json:"summary,omitempty"`
+	// Attribution lists the commits that carry this node's Ambit-Node trailer (with node_id).
+	Attribution *core.Attribution `json:"attribution,omitempty"`
 }
 
 func toIDs(in []string) []core.NodeID {
@@ -170,8 +173,22 @@ func (e *toolEnv) handleGetLedger(_ context.Context, _ *sdkmcp.CallToolRequest, 
 			return nil, getLedgerOut{}, err
 		}
 		out.Summary = &sum
+		out.Attribution = e.attribution(core.NodeID(in.NodeID), in.Worktree)
 	}
 	return nil, out, nil
+}
+
+// attribution lists the node's commits, or nil when the checkout is not a git repository.
+func (e *toolEnv) attribution(id core.NodeID, worktree string) *core.Attribution {
+	dir := e.dir
+	if worktree != "" {
+		dir = worktree
+	}
+	att, err := e.idx.NodeAttribution(dir, id, "")
+	if err != nil {
+		return nil
+	}
+	return &att
 }
 
 const getNodeRoundDescription = "One call for a work round on a node, instead of four: its brief, what the ledger says (open findings and decisions, latest review, verify state, text_stale, edge proofs), why done would be refused (done_blockers), and its build state (class, blocked_by, blocks_count). Read-only. " + ledgerGuidance
@@ -184,6 +201,8 @@ type nodeRoundOut struct {
 	BlockedBy    []core.NodeID      `json:"blocked_by,omitempty"`
 	BlocksCount  int                `json:"blocks_count"`
 	Ready        bool               `json:"ready"`
+	// Attribution lists the commits carrying this node's Ambit-Node trailer.
+	Attribution *core.Attribution `json:"attribution,omitempty"`
 }
 
 func (e *toolEnv) handleGetNodeRound(_ context.Context, _ *sdkmcp.CallToolRequest, in nodeCheckIn) (*sdkmcp.CallToolResult, nodeRoundOut, error) {
@@ -200,7 +219,7 @@ func (e *toolEnv) handleGetNodeRound(_ context.Context, _ *sdkmcp.CallToolReques
 	if err != nil {
 		return nil, nodeRoundOut{}, err
 	}
-	out := nodeRoundOut{Brief: brief, Ledger: sum, DoneBlockers: blockers}
+	out := nodeRoundOut{Brief: brief, Ledger: sum, DoneBlockers: blockers, Attribution: e.attribution(id, in.Worktree)}
 	if out.DoneBlockers == nil {
 		out.DoneBlockers = []string{}
 	}

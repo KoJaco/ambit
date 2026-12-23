@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
+	"sort"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -33,6 +34,7 @@ const (
 	RuleSharedManifest     = "shared-manifest"
 	RuleVerifyRunnable     = "verify-runnable"
 	RuleTextStale          = "text-stale"
+	RuleVerifyRequires     = "verify-requires"
 
 	// DefaultMaxDepth is the max-depth rule default (root nodes are depth 0).
 	DefaultMaxDepth = 3
@@ -151,6 +153,7 @@ var lintRules = []lintRule{
 	{RuleSharedManifest, lintSharedManifest},
 	{RuleVerifyRunnable, lintVerifyRunnable},
 	{RuleTextStale, lintTextStale},
+	{RuleVerifyRequires, lintVerifyRequires},
 }
 
 // LintRuleIDs lists the rule ids CheckModel knows, in report order.
@@ -526,4 +529,62 @@ func lintTextStale(idx *Index, _ LintSetting, emit func(LintFinding)) {
 			emit(LintFinding{NodeID: id, Message: fmt.Sprintf("the text of %s disagrees with the design (see ledger %s): update its spec or contract", id, strings.Join(ids, ", "))})
 		}
 	}
+}
+
+// lintVerifyRequires flags verify commands that use a program or read an environment variable
+// the node does not list in requires, so a run on a machine without it is reported as
+// not_runnable with the reason instead of a confusing failure. One finding per node.
+func lintVerifyRequires(idx *Index, _ LintSetting, emit func(LintFinding)) {
+	allowed := map[string]bool{}
+	for _, k := range verifyEnvAllow {
+		allowed[k] = true
+	}
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil || len(n.Verify) == 0 {
+			continue
+		}
+		tools, env := map[string]bool{}, map[string]bool{}
+		if n.Requires != nil {
+			for _, t := range n.Requires.Tools {
+				tools[t] = true
+			}
+			for _, e := range n.Requires.Env {
+				env[e] = true
+			}
+		}
+		missingTools, missingEnv := map[string]bool{}, map[string]bool{}
+		for _, c := range n.Verify {
+			for _, seg := range segmentSplit.Split(c, -1) {
+				if w := firstCommandWord(seg); w != "" && !shellBuiltinsAndKeywords[w] && !strings.ContainsRune(w, '/') && !tools[w] {
+					missingTools[w] = true
+				}
+			}
+			for _, e := range referencedEnv(c) {
+				if !env[e] && !allowed[e] {
+					missingEnv[e] = true
+				}
+			}
+		}
+		if len(missingTools) == 0 && len(missingEnv) == 0 {
+			continue
+		}
+		var parts []string
+		if len(missingTools) > 0 {
+			parts = append(parts, "tools "+strings.Join(sortedKeys(missingTools), ", "))
+		}
+		if len(missingEnv) > 0 {
+			parts = append(parts, "environment variables "+strings.Join(sortedKeys(missingEnv), ", "))
+		}
+		emit(LintFinding{NodeID: id, Message: "verify uses " + strings.Join(parts, " and ") + " that the node does not list in requires; declare them so a missing one is reported as not_runnable with the reason"})
+	}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

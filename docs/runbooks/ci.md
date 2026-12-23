@@ -46,6 +46,17 @@ the done gate sees what ran, on which commit, with what result:
   run: git add .arch/ledger && git commit -m "ledger: CI verify run" && git push
 ```
 
+Prefer observations for new CI jobs: they carry the source, the state (including `not_runnable`
+with a reason) and the commit range, and record that nothing ran as `not_configured` instead of
+omitting it:
+
+```yaml
+- name: Record the whole-repo run at the merge commit
+  run: |
+    # repo_verify in .arch/config.json lists the commands; the checkout must be at the merge commit
+    ambit ledger post --kind merge --node billing --commit "$GITHUB_SHA" --branch "$GITHUB_HEAD_REF" --by ci
+```
+
 `ambit ledger post` only appends a new file under `.arch/ledger/` (one file per record, so
 parallel jobs do not conflict). The command string must equal the node's `verify` entry for the
 done gate to count it. CI can post `verify_run`, `finding` and `review` records; it cannot post

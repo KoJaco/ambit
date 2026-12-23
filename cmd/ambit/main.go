@@ -16,6 +16,7 @@ import (
 var version = "dev"
 
 func main() {
+	core.AmbitVersion = version
 	if len(os.Args) < 2 {
 		usage(os.Stderr)
 		os.Exit(1)

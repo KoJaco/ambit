@@ -31,6 +31,12 @@ const (
 	MaxMilestoneLbl = 200
 	MaxMilestoneID  = 64
 	MaxGates        = 64
+	MaxRequires     = 16
+)
+
+var (
+	requiredToolPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+	requiredEnvPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 )
 
 // HumanGate is a step only a person can do before or while a node is built.
@@ -44,6 +50,14 @@ type Milestone struct {
 	ID     string `json:"id"`
 	Label  string `json:"label,omitempty"`
 	Status string `json:"status,omitempty"`
+}
+
+// Requires names what a node's verify commands need on the machine that runs them: programs
+// on PATH and environment variables (names only; a value is never stored or recorded). A
+// verify run that lacks any of them is not_runnable with the reason, not a failure.
+type Requires struct {
+	Tools []string `json:"tools,omitempty"`
+	Env   []string `json:"env,omitempty"`
 }
 
 // NodeExtras groups the optional build-planning fields embedded in Node and CreateInput.
@@ -64,6 +78,8 @@ type NodeExtras struct {
 	// Gates lists nodes that wait for this node (a spike): each listed node effectively
 	// depends on this one.
 	Gates []NodeID `json:"gates,omitempty"`
+	// Requires lists the tools and environment variable names verify needs.
+	Requires *Requires `json:"requires,omitempty"`
 }
 
 // NodeExtrasPatch is NodeExtras for UpdateInput: nil leaves a field unchanged and a
@@ -76,6 +92,8 @@ type NodeExtrasPatch struct {
 	Shared       *bool        `json:"shared,omitempty"`
 	Milestones   *[]Milestone `json:"milestones,omitempty"`
 	Gates        *[]NodeID    `json:"gates,omitempty"`
+	// Requires replaces the node's requires; an empty object clears it.
+	Requires *Requires `json:"requires,omitempty"`
 }
 
 var milestoneIDPattern = regexp.MustCompile(`^[a-z0-9]+(?:[-_][a-z0-9]+)*$`)
@@ -190,7 +208,48 @@ func normalizeExtras(e NodeExtras) (NodeExtras, error) {
 		return out, fmt.Errorf("%w: at most %d gates", ErrBadNodeMeta, MaxGates)
 	}
 	out.Gates = sortedDeps(e.Gates)
+	if out.Requires, err = normalizeRequires(e.Requires); err != nil {
+		return out, err
+	}
 	return out, nil
+}
+
+// normalizeRequires trims, de-duplicates and validates the names; an empty value is nil.
+func normalizeRequires(r *Requires) (*Requires, error) {
+	if r == nil {
+		return nil, nil
+	}
+	clean := func(field string, in []string, ok *regexp.Regexp) ([]string, error) {
+		var out []string
+		seen := map[string]bool{}
+		for _, v := range in {
+			if v = strings.TrimSpace(v); v == "" || seen[v] {
+				continue
+			}
+			if !ok.MatchString(v) {
+				return nil, fmt.Errorf("%w: requires.%s entry %q is not a valid name (names only, never values)", ErrBadNodeMeta, field, v)
+			}
+			seen[v] = true
+			out = append(out, v)
+		}
+		if len(out) > MaxRequires {
+			return nil, fmt.Errorf("%w: at most %d requires.%s entries", ErrBadNodeMeta, MaxRequires, field)
+		}
+		sort.Strings(out)
+		return out, nil
+	}
+	tools, err := clean("tools", r.Tools, requiredToolPattern)
+	if err != nil {
+		return nil, err
+	}
+	env, err := clean("env", r.Env, requiredEnvPattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(tools) == 0 && len(env) == 0 {
+		return nil, nil
+	}
+	return &Requires{Tools: tools, Env: env}, nil
 }
 
 // applyTo applies the patch to cur and returns the normalised result and the names of the
@@ -225,6 +284,10 @@ func (p NodeExtrasPatch) applyTo(cur NodeExtras) (NodeExtras, []string, error) {
 		cur.Gates = append([]NodeID(nil), *p.Gates...)
 		fields = append(fields, "gates")
 	}
+	if p.Requires != nil {
+		cur.Requires = &Requires{Tools: cloneStrings(p.Requires.Tools), Env: cloneStrings(p.Requires.Env)}
+		fields = append(fields, "requires")
+	}
 	if len(fields) == 0 {
 		return cur, nil, nil
 	}
@@ -239,6 +302,9 @@ func cloneExtras(e NodeExtras) NodeExtras {
 	e.References = cloneStrings(e.References)
 	e.Milestones = append([]Milestone(nil), e.Milestones...)
 	e.Gates = append([]NodeID(nil), e.Gates...)
+	if e.Requires != nil {
+		e.Requires = &Requires{Tools: cloneStrings(e.Requires.Tools), Env: cloneStrings(e.Requires.Env)}
+	}
 	return e
 }
 
@@ -313,6 +379,13 @@ func decodeNodeExtras(obj map[string]jsonRaw, n *Node) error {
 			return fmt.Errorf("human_gates must be an array of {kind, note}")
 		}
 	}
+	if raw, ok := take(obj, "requires"); ok && !isNull(raw) {
+		var r Requires
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return fmt.Errorf("requires must be an object {tools, env} of string arrays")
+		}
+		n.Requires = &r
+	}
 	if raw, ok := take(obj, "milestones"); ok && !isNull(raw) {
 		if err := json.Unmarshal(raw, &n.Milestones); err != nil {
 			return fmt.Errorf("milestones must be an array of {id, label, status}")
@@ -345,6 +418,11 @@ func encodeNodeExtras(n *Node, put func(string, any) error) error {
 	}
 	if n.Shared {
 		if err := put("shared", true); err != nil {
+			return err
+		}
+	}
+	if n.Requires != nil {
+		if err := put("requires", n.Requires); err != nil {
 			return err
 		}
 	}

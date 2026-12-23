@@ -174,35 +174,13 @@ func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
 	}
 	rep.Files = append(rep.Files, files...)
 
-	results, err := CheckScope(opts.NodeID, files, idx)
+	viol, probs, warns, err := idx.scopeViolations(opts.NodeID, files)
 	if err != nil {
 		return rep, err
 	}
-	notes := idx.changeNotesFor(opts.NodeID)
-	for _, r := range results {
-		if r.Kind != KindViolation {
-			continue
-		}
-		// An out-of-scope file that a recorded change note covers (plumbing made for this node)
-		// is allowed and reported, so the change is on the record instead of invisible.
-		// Only plumbing: a file owned by a shared node, or by no node. A note never lets a node
-		// edit another node's own files.
-		owner := idx.sharedOwnerOf(r.Path)
-		if id := coveringNote(notes, r.Path); id != "" && (owner != "" || !idx.ownedByAnyNode(r.Path)) {
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s is outside this node's scope but covered by change note %s", r.Path, id))
-			continue
-		}
-		v := DoneViolation{Path: r.Path}
-		if len(r.Hits) > 0 {
-			v.Rule, v.Detail = r.Hits[0].Rule, r.Hits[0].Detail
-		}
-		rep.Violations = append(rep.Violations, v)
-		if owner != "" {
-			rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope but owned by shared node %s: record a change note (record_change_note with paths, reason and serves) and it will be allowed", r.Path, owner))
-			continue
-		}
-		rep.Problems = append(rep.Problems, fmt.Sprintf("%s is outside this node's scope (%s)", r.Path, v.Rule))
-	}
+	rep.Violations = append(rep.Violations, viol...)
+	rep.Problems = append(rep.Problems, probs...)
+	rep.Warnings = append(rep.Warnings, warns...)
 
 	rep.Drift, err = DriftWith(idx, DriftOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID})
 	if err != nil {
@@ -339,6 +317,38 @@ func overallDoneState(checks []DoneCheck, noProblems bool) string {
 		return CheckNotRun
 	}
 	return CheckNotConfigured
+}
+
+// scopeViolations checks files against the node's scope. A file outside scope that a recorded
+// change note covers (plumbing made for this node: owned by a shared node or by no node) is
+// allowed and reported as a warning; a note never lets a node edit another node's own files.
+func (idx *Index) scopeViolations(id NodeID, files []string) (violations []DoneViolation, problems, warnings []string, err error) {
+	results, err := CheckScope(id, files, idx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	notes := idx.changeNotesFor(id)
+	for _, r := range results {
+		if r.Kind != KindViolation {
+			continue
+		}
+		owner := idx.sharedOwnerOf(r.Path)
+		if nid := coveringNote(notes, r.Path); nid != "" && (owner != "" || !idx.ownedByAnyNode(r.Path)) {
+			warnings = append(warnings, fmt.Sprintf("%s is outside this node's scope but covered by change note %s", r.Path, nid))
+			continue
+		}
+		v := DoneViolation{Path: r.Path}
+		if len(r.Hits) > 0 {
+			v.Rule, v.Detail = r.Hits[0].Rule, r.Hits[0].Detail
+		}
+		violations = append(violations, v)
+		if owner != "" {
+			problems = append(problems, fmt.Sprintf("%s is outside this node's scope but owned by shared node %s: record a change note (record_change_note with paths, reason and serves) and it will be allowed", r.Path, owner))
+			continue
+		}
+		problems = append(problems, fmt.Sprintf("%s is outside this node's scope (%s)", r.Path, v.Rule))
+	}
+	return violations, problems, warnings, nil
 }
 
 // openMilestones lists the ids of milestones that are not done.

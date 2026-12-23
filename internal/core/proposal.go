@@ -198,6 +198,7 @@ type NodeSnapshot struct {
 	Shared         bool           `json:"shared,omitempty"`
 	Milestones     []Milestone    `json:"milestones,omitempty"`
 	Gates          []string       `json:"gates,omitempty"`
+	Requires       *Requires      `json:"requires,omitempty"`
 }
 
 // RelSnapshot is one directed edge.
@@ -2563,6 +2564,7 @@ func snapshotNode(n *Node) *NodeSnapshot {
 		Shared:         n.Shared,
 		Milestones:     append([]Milestone(nil), n.Milestones...),
 		Gates:          depStrings(n.Gates),
+		Requires:       cloneExtras(n.NodeExtras).Requires,
 	}
 }
 

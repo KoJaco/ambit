@@ -25,6 +25,7 @@
     "contract-changed": "advisory",
     "shared-manifest": "advisory",
     "verify-runnable": "advisory",
+    "verify-requires": "advisory",
     "text-stale": "advisory"
   },
   "check": {"include_drift": false}
