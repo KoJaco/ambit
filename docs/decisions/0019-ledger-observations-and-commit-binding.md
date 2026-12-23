@@ -85,6 +85,10 @@ follow-ups on commits and the read cost.
 - Agents record scope, deliverables and drift observations with the CLI for now; MCP write tools
   come with stage 31.
 
+## Stage 30
+See ADR 0020 (release policy and inbox): `releases_on`, session actor labels, the architect done
+policy, `needs_owner` and the server-side inbox.
+
 ## Follow-ups
 - [x] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
 - [ ] `ambit ledger post --kind acknowledge --worktree X` stamps the main checkout, not the worktree; pass `--commit` for now (review of stage 29, S5).

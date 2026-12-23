@@ -222,3 +222,10 @@ requires an ADR or a spec change, not a quiet task.
 - [x] **29.3** Remove `check_done`; rewrite briefs, next steps, tool descriptions, docs.
 - [x] **29.4** Milestone `scope`, per-milestone readiness, `milestone-scope` lint.
 - [x] **29.5** Node panel: evidence lines, stale and acknowledged badges, Acknowledge.
+
+## Stage 30: inbox, release policy, architect done
+- [x] **30.1** `releases_on` field, effective rule, merge-record release in build order and brief, readiness release block.
+- [x] **30.2** `needs_owner` finding status.
+- [x] **30.3** Server inbox: core, `GET /inbox`, `list_inbox`.
+- [x] **30.4** Session actor and role, `done_policy`, `UpdateStatusAs`, `ambit config done-policy`.
+- [x] **30.5** UI: server inbox, owner and proposal rows, node search, ids, `releases_on` control, badges.

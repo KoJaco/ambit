@@ -36,7 +36,7 @@ they do not know, so a newer schema never breaks an older reader.
 |---|---|---|
 | `review` | node_id, verdict (`approve`/`changes`/`blocker`), by | A review of the node at `commit`; optional `finding_ids`. |
 | `finding` | node_id, severity (`blocker`/`major`/`minor`), text | Something wrong. Optional `location` (path:line), `commit`. |
-| `finding_status` | ref (finding id), status (`open`/`resolved`/`waived`) | Latest wins. `waived` needs `reason`. Optional `assignee: "agent"` (see below). |
+| `finding_status` | ref (finding id), status (`open`/`resolved`/`waived`/`needs_owner`) | Latest wins. `waived` and `needs_owner` need `reason`. `needs_owner` (an agent saying it is not theirs to close) takes no assignee, leaves the agent's list, and counts as open for the done gate. Optional `assignee: "agent"` on the others (see below). |
 | `verify_run` | node_id, command, result (`passed`/`failed`/`timeout`/`not_runnable`/`not_configured`) | One command run at `commit`. Written by `run_verify` and `check_dependents`. |
 | `decision` | question | An owner decision that is open. `affects` lists nodes that cannot be done until it is answered. |
 | `decision_answer` | ref (decision id), answer | Answers a decision. |

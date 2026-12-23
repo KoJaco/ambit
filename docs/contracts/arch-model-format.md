@@ -27,6 +27,9 @@ and by extension the HTTP API, MCP server, and `ambit check`.
 - **Change policy:** `schema_version` lives in exactly one place, `index.json`. Node files
   inherit it and do not carry their own. A breaking change bumps it and requires a migration
   path; an additive change does not bump it.
+- **Stage 30** added the optional node field `releases_on` (`merged` or `accepted`; empty derives
+  the default from risk, protection, human gates and review) and the `config.json` key
+  `done_policy` (`{"architect_may_mark_done": bool}`). Additive; `schema_version` stays 1.
 - **Decision 0012** added the optional node fields `contract` and `depends_on`, the
   relationship field `contract`, and the `config.json` key `constraints`. Additive, so
   `schema_version` stays 1; an older ambit keeps the new keys in its unknown-field bag.
