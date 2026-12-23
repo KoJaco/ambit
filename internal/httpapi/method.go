@@ -23,9 +23,11 @@ type stageDefJSON struct {
 }
 
 type ruleJSON struct {
-	ID       string         `json:"id"`
-	Severity string         `json:"severity"`
-	Params   map[string]any `json:"params,omitempty"`
+	ID       string `json:"id"`
+	Severity string `json:"severity"`
+	// BaseSeverity is the method's own setting; it differs when the project overrides it.
+	BaseSeverity string         `json:"base_severity"`
+	Params       map[string]any `json:"params,omitempty"`
 }
 
 type methodJSON struct {
@@ -80,12 +82,21 @@ func methodBody(idx *core.Index) methodJSON {
 	for k, v := range m.Gates.Status {
 		out.Gates[k] = append([]string{}, v...)
 	}
+	base, _ := idx.MethodByID(m.ID)
 	for _, id := range core.LintRuleIDs() {
 		set := m.Lint[id]
 		if set.Severity == "" {
 			set.Severity = core.LintOff
 		}
-		out.Rules = append(out.Rules, ruleJSON{ID: id, Severity: set.Severity, Params: set.Params})
+		baseSev := set.Severity
+		if base != nil {
+			if b := base.Lint[id].Severity; b != "" {
+				baseSev = b
+			} else {
+				baseSev = core.LintOff
+			}
+		}
+		out.Rules = append(out.Rules, ruleJSON{ID: id, Severity: set.Severity, BaseSeverity: baseSev, Params: set.Params})
 	}
 	return out
 }
@@ -132,6 +143,27 @@ func putMethod(idx *core.Index) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
+	}
+}
+
+type lintBody struct {
+	Rule string `json:"rule"`
+	// Severity is off, advisory or enforced; empty resets the rule to the method's setting.
+	Severity string `json:"severity"`
+}
+
+func putMethodLint(idx *core.Index) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body lintBody
+		if err := decodeJSON(r, &body); err != nil {
+			writeBadRequest(w, err)
+			return
+		}
+		if err := idx.SetLintOverride(body.Rule, body.Severity); err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, methodBody(idx))
 	}
 }
 

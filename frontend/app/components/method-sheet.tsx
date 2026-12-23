@@ -5,6 +5,8 @@ import {
     getMethods,
     getProposalPolicy,
     putMethod,
+    putMethodLint,
+    type LintSeverity,
     putProposalPolicy,
     type MethodDetail,
     type MethodSummary,
@@ -17,12 +19,13 @@ import {
 } from "../auto-accept";
 import {
     formatRuleParams,
-    orderRules,
     severityLabel,
     stageGateRows,
     switchNotice,
 } from "../method-ui";
 import { Sheet, sheetCardClass } from "./sheet";
+import { IconButton, SheetSection } from "./sheet-ui";
+import { RotateCcwIcon } from "lucide-react";
 import { ScopeCard } from "./scope-card";
 
 export const sheetButtonClass =
@@ -57,6 +60,20 @@ export function MethodSheet({
     const [policy, setPolicy] = useState<ProposalPolicyInfo | null>(null);
     const [policyError, setPolicyError] = useState<string | null>(null);
     const [policyBusy, setPolicyBusy] = useState(false);
+    const [guidanceOpen, setGuidanceOpen] = useState(false);
+    const [lintError, setLintError] = useState<string | null>(null);
+
+    async function setLint(rule: string, severity: LintSeverity | "") {
+        setLintError(null);
+        try {
+            setMethod(await putMethodLint(rule, severity));
+            onChanged();
+        } catch (err) {
+            setLintError(
+                err instanceof Error ? err.message : "could not change the rule",
+            );
+        }
+    }
 
     async function toggleAutoAccept(next: boolean) {
         setPolicyBusy(true);
@@ -216,14 +233,18 @@ export function MethodSheet({
                         {notice}
                     </p>
 
-                    <details className={`${sheetCardClass} mt-4 px-3 py-2`}>
-                        <summary className="min-h-6 cursor-pointer text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                            Guidance
-                        </summary>
-                        <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">
-                            {method.guidance}
-                        </p>
-                    </details>
+                    <div className="mt-4">
+                        <SheetSection
+                            title="Guidance"
+                            id={`${selectId}-guidance`}
+                            open={guidanceOpen}
+                            onToggle={() => setGuidanceOpen((o) => !o)}
+                        >
+                            <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                                {method.guidance}
+                            </p>
+                        </SheetSection>
+                    </div>
 
                     <section
                         aria-labelledby={`${selectId}-rules`}
@@ -257,38 +278,72 @@ export function MethodSheet({
                                 </tr>
                             </thead>
                             <tbody>
-                                {orderRules(method.rules).map((rule) => (
-                                    <tr
-                                        key={rule.id}
-                                        className="border-t border-border"
-                                    >
-                                        <th
-                                            scope="row"
-                                            className="py-1.5 pr-3 text-left font-mono text-xs font-normal"
-                                        >
-                                            {rule.id}
-                                        </th>
-                                        <td className="py-1.5 text-xs">
-                                            {severityLabel[rule.severity]}
-                                            {formatRuleParams(rule.params) ? (
-                                                <span className="text-muted-foreground">
-                                                    {" "}
-                                                    (
-                                                    {formatRuleParams(
-                                                        rule.params,
-                                                    )}
-                                                    )
-                                                </span>
-                                            ) : null}
-                                        </td>
-                                    </tr>
-                                ))}
+                                {[...method.rules]
+                                    .sort((x, y) => x.id.localeCompare(y.id))
+                                    .map((rule) => {
+                                        const changed =
+                                            rule.base_severity !== undefined &&
+                                            rule.base_severity !== rule.severity;
+                                        return (
+                                            <tr
+                                                key={rule.id}
+                                                className="border-t border-border"
+                                            >
+                                                <th
+                                                    scope="row"
+                                                    className="py-1.5 pr-3 text-left font-mono text-xs font-normal"
+                                                >
+                                                    {rule.id}
+                                                    {formatRuleParams(rule.params) ? (
+                                                        <span className="text-muted-foreground">
+                                                            {" "}
+                                                            ({formatRuleParams(rule.params)})
+                                                        </span>
+                                                    ) : null}
+                                                </th>
+                                                <td className="py-1">
+                                                    <div className="flex items-center justify-end gap-1">
+                                                        <Select
+                                                            aria-label={`Severity of ${rule.id}`}
+                                                            value={rule.severity}
+                                                            className="min-w-28"
+                                                            onChange={(next) =>
+                                                                void setLint(
+                                                                    rule.id,
+                                                                    next as LintSeverity,
+                                                                )
+                                                            }
+                                                            options={(["off", "advisory", "enforced"] as const).map((v) => ({
+                                                                value: v,
+                                                                label: severityLabel[v],
+                                                            }))}
+                                                        />
+                                                        <span className="inline-block size-8 shrink-0">
+                                                            {changed ? (
+                                                                <IconButton
+                                                                    label={`Reset ${rule.id} to ${severityLabel[rule.base_severity as LintSeverity]}`}
+                                                                    icon={RotateCcwIcon}
+                                                                    onClick={() => void setLint(rule.id, "")}
+                                                                />
+                                                            ) : null}
+                                                        </span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
                             </tbody>
                         </table>
+                        {lintError ? (
+                            <p role="alert" className="mt-2 text-sm text-destructive">
+                                {lintError}
+                            </p>
+                        ) : null}
                         <p className="mt-2 text-xs text-muted-foreground">
                             Enforced issues are reported prominently but never
                             block you. Advisory issues are suggestions. Off
-                            rules are skipped.
+                            rules are skipped. Changes apply to this project
+                            only.
                         </p>
                     </section>
 

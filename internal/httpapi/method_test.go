@@ -220,3 +220,51 @@ func TestHumanStatusPatchIsUngatedInDesignStage(t *testing.T) {
 		t.Fatalf("human path gated: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func ruleOf(t *testing.T, idx *core.Index, id string) map[string]any {
+	t.Helper()
+	for _, r := range decodeMap(t, getJSON(t, idx, "/method"))["rules"].([]any) {
+		if r.(map[string]any)["id"] == id {
+			return r.(map[string]any)
+		}
+	}
+	t.Fatalf("no rule %s", id)
+	return nil
+}
+
+func TestPutMethodLintSetsAndResets(t *testing.T) {
+	idx, _ := newModel(t)
+	rec := doJSON(t, idx, http.MethodPut, "/method/lint", map[string]string{"rule": "orphan-node", "severity": "enforced"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	r := ruleOf(t, idx, "orphan-node")
+	if r["severity"] != "enforced" || r["base_severity"] != "off" {
+		t.Fatalf("%v", r)
+	}
+	// Setting the method's own value stores no override.
+	doJSON(t, idx, http.MethodPut, "/method/lint", map[string]string{"rule": "orphan-node", "severity": "off"})
+	if r := ruleOf(t, idx, "orphan-node"); r["severity"] != "off" {
+		t.Fatalf("%v", r)
+	}
+	doJSON(t, idx, http.MethodPut, "/method/lint", map[string]string{"rule": "max-depth", "severity": "advisory"})
+	rec = doJSON(t, idx, http.MethodPut, "/method/lint", map[string]string{"rule": "max-depth", "severity": ""})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	if r := ruleOf(t, idx, "max-depth"); r["severity"] != "off" {
+		t.Fatalf("reset: %v", r)
+	}
+}
+
+func TestPutMethodLintRejectsBadInput(t *testing.T) {
+	idx, _ := newModel(t)
+	for _, body := range []map[string]string{
+		{"rule": "no-such-rule", "severity": "advisory"},
+		{"rule": "orphan-node", "severity": "loud"},
+	} {
+		if rec := doJSON(t, idx, http.MethodPut, "/method/lint", body); rec.Code < 400 || rec.Code >= 500 {
+			t.Fatalf("%v: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+}

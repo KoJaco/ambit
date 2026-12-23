@@ -83,3 +83,64 @@ func (idx *Index) applyMethodOverrides(m *Method) *Method {
 	}
 	return &c
 }
+
+// SetLintOverride sets one rule's severity in config.json method_overrides.lint. An empty
+// severity removes the override so the method's own setting applies again. A setting equal
+// to the method's is stored as no override. Only human surfaces (CLI, HTTP) call it.
+func (idx *Index) SetLintOverride(rule, severity string) error {
+	if !isLintRule(rule) {
+		return fmt.Errorf("%w: %w: unknown rule %q", ErrBadMethod, ErrBadLintRule, rule)
+	}
+	if severity != "" {
+		if err := (LintSetting{Severity: severity}).validate(rule); err != nil {
+			return err
+		}
+	}
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	// Compare with the method's own setting, before any override.
+	base := LintOff
+	if m := idx.lookupMethod(idx.activeMethodLocked().ID); m != nil {
+		if s := m.Lint[rule].Severity; s != "" {
+			base = s
+		}
+	}
+	all := map[string]any{}
+	if raw, ok := idx.configUnknown["method_overrides"]; ok && !isNull(raw) {
+		if err := json.Unmarshal(raw, &all); err != nil {
+			return fmt.Errorf("config.json method_overrides: %w", err)
+		}
+	}
+	lint, _ := all["lint"].(map[string]any)
+	if lint == nil {
+		lint = map[string]any{}
+	}
+	switch prev := lint[rule].(type) {
+	case map[string]any:
+		// Keep params an override already carries; only the severity changes.
+		if severity == "" || severity == base {
+			delete(prev, "severity")
+		} else {
+			prev["severity"] = severity
+		}
+		if len(prev) == 0 {
+			delete(lint, rule)
+		}
+	default:
+		if severity == "" || severity == base {
+			delete(lint, rule)
+		} else {
+			lint[rule] = severity
+		}
+	}
+	if len(lint) == 0 {
+		delete(all, "lint")
+	} else {
+		all["lint"] = lint
+	}
+	var v any
+	if len(all) > 0 {
+		v = all
+	}
+	return idx.setConfigKeysLocked(map[string]any{"method_overrides": v})
+}
