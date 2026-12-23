@@ -222,3 +222,14 @@ func TestChangeRequestsOverMCP(t *testing.T) {
 	callTool(t, mk("b", ""), "resolve_change_request", map[string]any{"request_id": id, "status": "done"})
 	toolFails(t, arch, "resolve_change_request", map[string]any{"request_id": id, "status": "declined", "reason": "late"}, "already done")
 }
+
+func TestConfirmContractIsScoped(t *testing.T) {
+	s, _, dir := scopedFixture(t, "a", "")
+	head := strings.TrimSpace(runGit(t, dir, "rev-parse", "HEAD"))
+	toolFails(t, s, "confirm_contract", map[string]any{"node_id": "b", "commit": head}, "confined to node")
+	out := callTool(t, s, "confirm_contract", map[string]any{"commit": head})
+	rec := out["record"].(map[string]any)
+	if rec["kind"] != "contract_confirm" || rec["node_id"] != "a" || rec["artifact"] == "" {
+		t.Fatalf("%v", rec)
+	}
+}

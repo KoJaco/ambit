@@ -82,7 +82,7 @@ var ledgerPostKinds = map[core.LedgerKind]bool{
 	core.LedgerReview: true, core.LedgerFinding: true, core.LedgerFindingStatus: true,
 	core.LedgerDecision: true, core.LedgerDecisionAnswer: true, core.LedgerChangeNote: true,
 	core.LedgerClaim: true, core.LedgerMerge: true, core.LedgerAmendment: true, core.LedgerAcknowledge: true,
-	core.LedgerReport: true, core.LedgerChangeRequest: true, core.LedgerRequestStatus: true,
+	core.LedgerReport: true, core.LedgerChangeRequest: true, core.LedgerRequestStatus: true, core.LedgerContractConfirm: true,
 }
 
 func postLedger(idx *core.Index) http.HandlerFunc {

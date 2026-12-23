@@ -124,6 +124,21 @@ const (
 	resolveChangeRequestDescription = "Move a change request on: accepted or declined (needs a reason) by an architect session, done (with the commit that made the change) by the node asked or the architect. Declined and done are final. Append-only. " + ledgerGuidance
 )
 
+const confirmContractDescription = "Say the code at a commit implements your node's contract as it reads now. Ambit stamps the contract's hash; editing the contract afterwards makes it intended again, and a change to files in your scope after the commit makes it stale (a warning, never a gate). Until confirmed, the brief labels the contract 'intended, not yet in code'. Append-only. " + ledgerGuidance
+
+type confirmContractIn struct {
+	NodeID string `json:"node_id,omitempty" jsonschema:"the node (defaults to your node)"`
+	Commit string `json:"commit" jsonschema:"the git commit whose code implements the contract"`
+}
+
+func (e *toolEnv) handleConfirmContract(_ context.Context, _ *sdkmcp.CallToolRequest, in confirmContractIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	return e.appendOut(core.LedgerRecord{Kind: core.LedgerContractConfirm, NodeID: core.NodeID(node), Commit: in.Commit})
+}
+
 type fileChangeRequestIn struct {
 	From         string   `json:"from_node,omitempty" jsonschema:"the node asking (a node-scoped session defaults to its node)"`
 	To           string   `json:"to_node" jsonschema:"the node you need a change from"`
@@ -182,6 +197,7 @@ func registerEvidenceTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_claim", Description: recordClaimDescription}, env.handleRecordClaim)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_observation", Description: recordObservationDescription}, env.handleRecordObservation)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "record_report", Description: recordReportDescription}, env.handleRecordReport)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "confirm_contract", Description: confirmContractDescription}, env.handleConfirmContract)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "file_change_request", Description: fileChangeRequestDescription}, env.handleFileChangeRequest)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "resolve_change_request", Description: resolveChangeRequestDescription}, env.handleResolveChangeRequest)
 	if env.role == RoleArchitect && !env.scoped() {

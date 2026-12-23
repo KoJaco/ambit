@@ -25,6 +25,7 @@ const (
 	LineClaim        = "claim"
 	LineMerge        = "merge"
 	LineRequest      = "request"
+	LineContract     = "contract"
 )
 
 // ReadinessOptions selects what Readiness reads.
@@ -208,6 +209,8 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 				l.State = CheckFail
 			}
 			l.Detail, l.Reason = r.Verdict, firstLine(r.Text)
+		case LineContract:
+			l.State, l.Detail = CheckPass, ContractConfirmed
 		case LineClaim:
 			l.Reason = r.Text
 			l.State = CheckPass
@@ -327,6 +330,16 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 			l.Detail = "declined: " + v.Reason
 		}
 		add(l)
+	}
+
+	// Contract state: intended until a confirm matching the current contract exists, then
+	// confirmed, and stale once files in scope change after it. A warning, never a gate.
+	if !n.Contract.IsEmpty() {
+		if rec := latestContractConfirm(all, opts.NodeID); rec != nil && rec.Artifact == idx.contractFingerprint(opts.NodeID, n.Contract) {
+			add(bound(LineContract, "", *rec, scope))
+		} else {
+			add(&ReadinessLine{Kind: LineContract, State: CheckPass, Detail: ContractIntended, Reason: "the contract is intended, not yet confirmed in code (confirm_contract)"})
+		}
 	}
 
 	// The latest claim and merge.

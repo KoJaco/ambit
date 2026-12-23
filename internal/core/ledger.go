@@ -45,6 +45,8 @@ const (
 	// Stage 32: a node asks another for a change, and the request moves through statuses.
 	LedgerChangeRequest LedgerKind = "change_request"
 	LedgerRequestStatus LedgerKind = "request_status"
+	// A node says its contract is implemented in code at a commit; ambit stamps the contract hash.
+	LedgerContractConfirm LedgerKind = "contract_confirm"
 	// LedgerEdgeProof records that a dependent's verify commands ran against its dependency:
 	// the proof belongs to the edge between two nodes, not to either one.
 	LedgerEdgeProof LedgerKind = "edge_proof"
@@ -170,7 +172,7 @@ var ledgerKindOK = map[LedgerKind]bool{
 	LedgerReview: true, LedgerFinding: true, LedgerFindingStatus: true, LedgerVerifyRun: true,
 	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true, LedgerEdgeProof: true,
 	LedgerObservation: true, LedgerClaim: true, LedgerMerge: true, LedgerAmendment: true, LedgerAcknowledge: true, LedgerRename: true,
-	LedgerReport: true, LedgerPromotion: true, LedgerChangeRequest: true, LedgerRequestStatus: true,
+	LedgerReport: true, LedgerPromotion: true, LedgerChangeRequest: true, LedgerRequestStatus: true, LedgerContractConfirm: true,
 }
 
 // Observation origins (stage 31).
@@ -232,6 +234,13 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, fmt.Errorf("%w: ref %q is not an existing report record", ErrLedger, r.Ref)
 		}
 		r.NodeID = ref.NodeID
+	case LedgerContractConfirm:
+		n := idx.Nodes[r.NodeID]
+		if !ledgerIDPattern.MatchString(string(r.NodeID)) || n == nil {
+			return r, fmt.Errorf("%w: node %q does not exist", ErrLedger, r.NodeID)
+		}
+		// Ambit stamps what was confirmed; a caller cannot confirm a different contract.
+		r.Artifact = idx.contractFingerprint(r.NodeID, n.Contract)
 	case LedgerChangeRequest:
 		if r.From == r.To || !ledgerIDPattern.MatchString(string(r.From)) || !ledgerIDPattern.MatchString(string(r.To)) || idx.Nodes[r.From] == nil || idx.Nodes[r.To] == nil {
 			return r, fmt.Errorf("%w: a change request needs two different existing nodes (from and to)", ErrLedger)
@@ -514,6 +523,11 @@ func validateLedger(r LedgerRecord) error {
 		if len(r.Text) > MaxReportBytes {
 			return bad("a report body is limited to %d bytes", MaxReportBytes)
 		}
+	case LedgerContractConfirm:
+		if r.NodeID == "" {
+			return bad("contract_confirm requires node_id")
+		}
+		return need("commit", r.Commit)
 	case LedgerChangeRequest:
 		if r.From == "" || r.To == "" {
 			return bad("change_request requires from and to nodes")
