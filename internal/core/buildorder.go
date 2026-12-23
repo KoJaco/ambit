@@ -50,6 +50,12 @@ type BuildItem struct {
 	// BlocksCount is how many unfinished nodes wait on this one, directly or through other
 	// waiting nodes. It is 0 for a done node.
 	BlocksCount int `json:"blocks_count"`
+	// ReleasesOn is the node's effective release policy: merged or accepted.
+	ReleasesOn string `json:"releases_on"`
+	// Released is true when the node frees its dependents by a merge record although it is not
+	// done (its status is unchanged); ReleasedBy is that merge record's id.
+	Released   bool   `json:"released,omitempty"`
+	ReleasedBy string `json:"released_by,omitempty"`
 }
 
 // ExternalItem is a node flagged external: outside the build, so not in order or waves.
@@ -196,10 +202,11 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 			order = append(order, id)
 		}
 	}
-	g := newDepGraph(idx.Nodes, idx.Children)
+	g := newDepGraph(idx.Nodes, idx.Children).withReleased(idx.releasedLocked())
 	buildable := g.buildable
 
 	done := g.doneFn()
+	finished := g.doneFnStrict()
 
 	// Scope set.
 	inScope := map[NodeID]bool{}
@@ -268,7 +275,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 		}
 		wave[b] = w
 		n := idx.Nodes[b]
-		item := BuildItem{ID: b, Name: n.Name, Status: n.Status, Done: done(b), ContractChanged: idx.contractChangedLocked(n), Wave: w, DependsOn: []NodeID{}, BlockedBy: []NodeID{}}
+		item := BuildItem{ID: b, Name: n.Name, Status: n.Status, Done: finished(b), ContractChanged: idx.contractChangedLocked(n), Wave: w, DependsOn: []NodeID{}, BlockedBy: []NodeID{}}
 		for _, d := range sortByPos(n.DependsOn, pos) {
 			item.DependsOn = append(item.DependsOn, d)
 		}
@@ -282,6 +289,10 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 		}
 		item.GatedBy = sortByPos(g.gaters[b], pos)
 		item.HumanGates = gateStates(n, cleared)
+		item.ReleasesOn = effectiveReleasesOn(activeMethodForRelease(idx), n)
+		if by, ok := g.released[b]; ok && !item.Done {
+			item.Released, item.ReleasedBy = true, by
+		}
 		item.Class = classOf(item)
 		res.Order = append(res.Order, item)
 		for len(res.Waves) < w {
@@ -319,7 +330,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 				continue
 			}
 			for _, t := range g.targets(d) {
-				if i, ok := at[t]; ok && !res.Order[i].Done && i != j && !seen[i] {
+				if i, ok := at[t]; ok && !res.Order[i].Done && !res.Order[i].Released && i != j && !seen[i] {
 					seen[i] = true
 					waiting[i] = append(waiting[i], j)
 				}
@@ -427,6 +438,9 @@ type depGraph struct {
 	nodes    map[NodeID]*Node
 	children map[NodeID][]NodeID
 	gaters   map[NodeID][]NodeID
+	// released lists nodes that free their dependents although their status is not done: a
+	// node whose releases_on is merged and that has a merge record (value: the merge record id).
+	released map[NodeID]string
 }
 
 // newDepGraphFromNodes derives children from ParentID, ordered by id.
@@ -470,6 +484,12 @@ func newDepGraph(nodes map[NodeID]*Node, children map[NodeID][]NodeID) depGraph 
 	return depGraph{nodes: nodes, children: children, gaters: gaters}
 }
 
+// withReleased returns g with the nodes released by a merge record (see releasedLocked).
+func (g depGraph) withReleased(released map[NodeID]string) depGraph {
+	g.released = released
+	return g
+}
+
 // buildable: a leaf, or a container with implementation globs.
 func (g depGraph) buildable(id NodeID) bool {
 	return len(g.children[id]) == 0 || len(g.nodes[id].Implementation) > 0
@@ -494,7 +514,12 @@ func (g depGraph) targets(id NodeID) []NodeID {
 // (its own status is ignored), otherwise when its status is done. External children (and
 // their subtrees) are outside the build and ignored; a container whose children are all
 // external falls back to its own status.
-func (g depGraph) doneFn() func(NodeID) bool {
+func (g depGraph) doneFn() func(NodeID) bool { return g.doneFnWith(true) }
+
+// doneFnStrict is doneFn without releases: a node counts only when it is done.
+func (g depGraph) doneFnStrict() func(NodeID) bool { return g.doneFnWith(false) }
+
+func (g depGraph) doneFnWith(useReleased bool) func(NodeID) bool {
 	memo := map[NodeID]bool{}
 	var done func(id NodeID) bool
 	done = func(id NodeID) bool {
@@ -508,6 +533,9 @@ func (g depGraph) doneFn() func(NodeID) bool {
 			}
 		}
 		v := g.nodes[id].Status == StatusDone
+		if _, ok := g.released[id]; ok && useReleased {
+			v = true
+		}
 		if len(kids) > 0 {
 			v = true
 			for _, k := range kids {

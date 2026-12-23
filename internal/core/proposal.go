@@ -199,6 +199,7 @@ type NodeSnapshot struct {
 	Milestones     []Milestone    `json:"milestones,omitempty"`
 	Gates          []string       `json:"gates,omitempty"`
 	Requires       *Requires      `json:"requires,omitempty"`
+	ReleasesOn     string         `json:"releases_on,omitempty"`
 }
 
 // RelSnapshot is one directed edge.
@@ -2571,6 +2572,7 @@ func snapshotNode(n *Node) *NodeSnapshot {
 		Milestones:     cloneExtras(n.NodeExtras).Milestones,
 		Gates:          depStrings(n.Gates),
 		Requires:       cloneExtras(n.NodeExtras).Requires,
+		ReleasesOn:     n.ReleasesOn,
 	}
 }
 

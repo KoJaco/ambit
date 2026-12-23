@@ -13,6 +13,12 @@ import (
 )
 
 // Optional build-planning node fields (stage C). All of them are optional and bounded.
+// Release policies: when a node frees the nodes that depend on it.
+const (
+	ReleasesMerged   = "merged"
+	ReleasesAccepted = "accepted"
+)
+
 const (
 	GateDecision       = "decision"
 	GateCredential     = "credential"
@@ -86,6 +92,10 @@ type NodeExtras struct {
 	Gates []NodeID `json:"gates,omitempty"`
 	// Requires lists the tools and environment variable names verify needs.
 	Requires *Requires `json:"requires,omitempty"`
+	// ReleasesOn says when this node frees the nodes that depend on it: "merged" (a merge
+	// record for it exists) or "accepted" (its status is done). Empty derives the default from
+	// the node's risk, protection, human gates and review policy (see effectiveReleasesOn).
+	ReleasesOn string `json:"releases_on,omitempty"`
 }
 
 // NodeExtrasPatch is NodeExtras for UpdateInput: nil leaves a field unchanged and a
@@ -100,6 +110,8 @@ type NodeExtrasPatch struct {
 	Gates        *[]NodeID    `json:"gates,omitempty"`
 	// Requires replaces the node's requires; an empty object clears it.
 	Requires *Requires `json:"requires,omitempty"`
+	// ReleasesOn sets releases_on; "" clears it back to the derived default.
+	ReleasesOn *string `json:"releases_on,omitempty"`
 }
 
 var milestoneIDPattern = regexp.MustCompile(`^[a-z0-9]+(?:[-_][a-z0-9]+)*$`)
@@ -221,6 +233,12 @@ func normalizeExtras(e NodeExtras) (NodeExtras, error) {
 	if out.Requires, err = normalizeRequires(e.Requires); err != nil {
 		return out, err
 	}
+	switch v := strings.ToLower(strings.TrimSpace(e.ReleasesOn)); v {
+	case "", ReleasesMerged, ReleasesAccepted:
+		out.ReleasesOn = v
+	default:
+		return out, fmt.Errorf("%w: releases_on %q (valid: merged, accepted)", ErrBadNodeMeta, e.ReleasesOn)
+	}
 	return out, nil
 }
 
@@ -297,6 +315,10 @@ func (p NodeExtrasPatch) applyTo(cur NodeExtras) (NodeExtras, []string, error) {
 	if p.Requires != nil {
 		cur.Requires = &Requires{Tools: cloneStrings(p.Requires.Tools), Env: cloneStrings(p.Requires.Env)}
 		fields = append(fields, "requires")
+	}
+	if p.ReleasesOn != nil {
+		cur.ReleasesOn = *p.ReleasesOn
+		fields = append(fields, "releases_on")
 	}
 	if len(fields) == 0 {
 		return cur, nil, nil
@@ -399,6 +421,11 @@ func decodeNodeExtras(obj map[string]jsonRaw, n *Node) error {
 		}
 		n.Requires = &r
 	}
+	if raw, ok := take(obj, "releases_on"); ok && !isNull(raw) {
+		if err := json.Unmarshal(raw, &n.ReleasesOn); err != nil {
+			return fmt.Errorf("releases_on must be a string (merged or accepted)")
+		}
+	}
 	if raw, ok := take(obj, "milestones"); ok && !isNull(raw) {
 		if err := json.Unmarshal(raw, &n.Milestones); err != nil {
 			return fmt.Errorf("milestones must be an array of {id, label, status}")
@@ -436,6 +463,11 @@ func encodeNodeExtras(n *Node, put func(string, any) error) error {
 	}
 	if n.Requires != nil {
 		if err := put("requires", n.Requires); err != nil {
+			return err
+		}
+	}
+	if n.ReleasesOn != "" {
+		if err := put("releases_on", n.ReleasesOn); err != nil {
 			return err
 		}
 	}

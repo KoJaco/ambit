@@ -73,9 +73,21 @@ type Readiness struct {
 	// DoneBlockers are the reasons update_node_status done would be refused now.
 	DoneBlockers []string `json:"done_blockers"`
 	// MaySet is the completion policy's advice for finishing the node.
-	MaySet     CompletionAdvice     `json:"may_set"`
+	MaySet CompletionAdvice `json:"may_set"`
+	// Release says whether this node frees its dependents yet and why.
+	Release    ReleaseState         `json:"release"`
 	Milestones []ReadinessMilestone `json:"milestones,omitempty"`
 	Warnings   []string             `json:"warnings"`
+}
+
+// ReleaseState is a node's release policy and where it stands. State is released_by_done,
+// released_by_merge, awaiting_merge (policy merged, no merge record yet) or awaiting_acceptance
+// (policy accepted, status not done).
+type ReleaseState struct {
+	Policy      string `json:"policy"`
+	State       string `json:"state"`
+	MergeRecord string `json:"merge_record,omitempty"`
+	MergeCommit string `json:"merge_commit,omitempty"`
 }
 
 // ReadinessMilestone is one milestone of the node with what is attributed to it.
@@ -371,6 +383,22 @@ func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
 	}
 	rd.DoneBlockers, err = idx.ledgerBlockersLocked(opts.NodeID)
 	rd.MaySet = completionAdviceFor(idx.activeMethodLocked(), n)
+	rd.Release = ReleaseState{Policy: effectiveReleasesOn(idx.activeMethodLocked(), n)}
+	switch by, released := idx.releasedLocked()[opts.NodeID]; {
+	case n.Status == StatusDone:
+		rd.Release.State = "released_by_done"
+	case released:
+		rd.Release.State, rd.Release.MergeRecord = "released_by_merge", by
+		for i := range all {
+			if all[i].ID == by {
+				rd.Release.MergeCommit = all[i].Commit
+			}
+		}
+	case rd.Release.Policy == ReleasesMerged:
+		rd.Release.State = "awaiting_merge"
+	default:
+		rd.Release.State = "awaiting_acceptance"
+	}
 	idx.mu.Unlock()
 	if err != nil {
 		return rd, err
