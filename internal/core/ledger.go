@@ -23,7 +23,7 @@ import (
 // and git has nothing to conflict on. The directory is committed, not gitignored.
 
 // LedgerSchema is the record schema version. Readers ignore fields they do not know.
-const LedgerSchema = 1
+const LedgerSchema = 2
 
 // LedgerKind is the type of a ledger record.
 type LedgerKind string
@@ -115,11 +115,35 @@ type LedgerRecord struct {
 	// edge_proof: the dependent (From) whose verify commands ran against its dependency (To).
 	From NodeID `json:"from,omitempty"`
 	To   NodeID `json:"to,omitempty"`
+
+	// Schema 2 (stage 28). Actor and Role say who acted and in what capacity (they are
+	// labels, not an access check); Milestone names the node milestone the record is about.
+	Actor     string `json:"actor,omitempty"`
+	Role      string `json:"role,omitempty"`
+	Milestone string `json:"milestone,omitempty"`
+	// CommitRange is the commits the record covers when one commit is not enough.
+	CommitRange *CommitRange `json:"commit_range,omitempty"`
+	// Dirty is set by ambit on an observation taken with uncommitted changes; DiffHash
+	// identifies those changes.
+	Dirty    bool   `json:"dirty,omitempty"`
+	DiffHash string `json:"diff_hash,omitempty"`
+	// Artifact points at the evidence outside the ledger: a CI run id or URL, a log, a file hash.
+	Artifact string `json:"artifact,omitempty"`
+	// observation: Source is what was observed, State the outcome (pass, fail, not_configured
+	// or not_runnable; Reason says why when it is not a plain pass). Fingerprint is the
+	// environment the check ran in.
+	Source      string       `json:"source,omitempty"`
+	State       string       `json:"state,omitempty"`
+	Fingerprint *Fingerprint `json:"fingerprint,omitempty"`
+	// merge: the observation records taken at the merge commit, and the branch merged.
+	ObservationIDs []string `json:"observation_ids,omitempty"`
+	Branch         string   `json:"branch,omitempty"`
 }
 
 var ledgerKindOK = map[LedgerKind]bool{
 	LedgerReview: true, LedgerFinding: true, LedgerFindingStatus: true, LedgerVerifyRun: true,
 	LedgerDecision: true, LedgerDecisionAnswer: true, LedgerChangeNote: true, LedgerOverride: true, LedgerEdgeProof: true,
+	LedgerObservation: true, LedgerClaim: true, LedgerMerge: true, LedgerAmendment: true, LedgerAcknowledge: true, LedgerRename: true,
 }
 
 var ledgerIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,199}$`)
@@ -159,6 +183,23 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, fmt.Errorf("%w: ref %q is not an existing %s record", ErrLedger, r.Ref, want)
 		}
 		r.NodeID = ref.NodeID
+	case LedgerAcknowledge:
+		ref, err := idx.findLedgerLocked(r.Ref)
+		if err != nil {
+			return r, fmt.Errorf("%w: ref %q is not an existing ledger record", ErrLedger, r.Ref)
+		}
+		r.NodeID = ref.NodeID
+	case LedgerAmendment:
+		ref, err := idx.findLedgerLocked(r.Ref)
+		if err != nil || (ref.Kind != LedgerDecision && ref.Kind != LedgerDecisionAnswer && ref.Kind != LedgerFinding) {
+			return r, fmt.Errorf("%w: an amendment's ref %q must be an existing decision, decision_answer or finding", ErrLedger, r.Ref)
+		}
+		if r.NodeID != "" && (!ledgerIDPattern.MatchString(string(r.NodeID)) || idx.Nodes[r.NodeID] == nil) {
+			return r, fmt.Errorf("%w: node %q does not exist", ErrLedger, r.NodeID)
+		}
+	case LedgerRename:
+		// Written by ambit while the rename applies; the new id exists, the old one is gone.
+		r.NodeID = ""
 	default:
 		if r.NodeID != "" {
 			if !ledgerIDPattern.MatchString(string(r.NodeID)) || idx.Nodes[r.NodeID] == nil {
@@ -174,8 +215,32 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if !r.TextSync {
 		r.TextHashes = nil
 	}
-	if r.Kind != LedgerEdgeProof {
+	if r.Kind != LedgerEdgeProof && r.Kind != LedgerRename && !(r.Kind == LedgerObservation && r.Source == ObsEdge) {
 		r.From, r.To = "", ""
+	}
+	if r.Kind != LedgerObservation {
+		r.Source, r.State, r.Fingerprint = "", "", nil
+	}
+	if r.Kind != LedgerMerge {
+		r.ObservationIDs, r.Branch = nil, ""
+	}
+	if r.Commit != "" {
+		full, err := resolveCommit(idx.Dir, r.Commit)
+		if err != nil {
+			return r, err
+		}
+		r.Commit = full
+	}
+	if cr := r.CommitRange; cr != nil {
+		base, err := resolveCommit(idx.Dir, cr.Base)
+		if err != nil {
+			return r, err
+		}
+		head, err := resolveCommit(idx.Dir, cr.Head)
+		if err != nil {
+			return r, err
+		}
+		r.CommitRange = &CommitRange{Base: base, Head: head}
 	}
 	if r.Kind == LedgerChangeNote {
 		// Notes name exact repo paths only: no globs, nothing absolute, nothing escaping the
@@ -191,8 +256,16 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if err := validateLedger(r); err != nil {
 		return r, err
 	}
-	if r.Kind == LedgerEdgeProof && (idx.Nodes[r.From] == nil || idx.Nodes[r.To] == nil) {
-		return r, fmt.Errorf("%w: edge_proof nodes must exist", ErrLedger)
+	if (r.Kind == LedgerEdgeProof || (r.Kind == LedgerObservation && r.Source == ObsEdge)) && (idx.Nodes[r.From] == nil || idx.Nodes[r.To] == nil) {
+		return r, fmt.Errorf("%w: edge nodes must exist", ErrLedger)
+	}
+	if r.Kind == LedgerMerge {
+		for _, oid := range r.ObservationIDs {
+			o, err := idx.findLedgerLocked(oid)
+			if err != nil || o.Kind != LedgerObservation {
+				return r, fmt.Errorf("%w: observation_ids entry %q is not an existing observation", ErrLedger, oid)
+			}
+		}
 	}
 	if r.TextSync {
 		r.TextHashes = map[NodeID]string{}
@@ -227,6 +300,10 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	path := filepath.Join(idx.ledgerDir(), ledgerTarget(r.NodeID), r.ID+".json")
 	if err := writeAtomic(path, append(data, '\n')); err != nil {
 		return r, err
+	}
+	if r.Kind == LedgerObservation {
+		// The older result string, for readers of verify evidence (not stored).
+		r.Result = observationLegacyResult(r)
 	}
 	return r, nil
 }
@@ -319,6 +396,35 @@ func validateLedger(r LedgerRecord) error {
 		if len(r.Serves) == 0 {
 			return bad("change_note requires serves (the nodes the change is for)")
 		}
+	case LedgerObservation:
+		return validateObservation(r)
+	case LedgerClaim:
+		if r.NodeID == "" {
+			return bad("claim requires node_id")
+		}
+		return need("text", r.Text)
+	case LedgerMerge:
+		if r.NodeID == "" {
+			return bad("merge requires node_id")
+		}
+		return need("commit", r.Commit)
+	case LedgerAmendment:
+		if r.NodeID == "" {
+			return bad("amendment requires node_id")
+		}
+		if err := need("ref", r.Ref); err != nil {
+			return err
+		}
+		return need("text", r.Text)
+	case LedgerAcknowledge:
+		if err := need("ref", r.Ref); err != nil {
+			return err
+		}
+		return need("reason", r.Reason)
+	case LedgerRename:
+		if !ledgerIDPattern.MatchString(string(r.From)) || !ledgerIDPattern.MatchString(string(r.To)) || r.From == r.To {
+			return bad("rename requires distinct from and to node ids")
+		}
 	case LedgerEdgeProof:
 		if r.From == "" || r.To == "" || r.NodeID != r.To {
 			return bad("edge_proof requires from, to and node_id equal to to")
@@ -352,12 +458,19 @@ func (idx *Index) ReadLedger(node NodeID) ([]LedgerRecord, error) {
 
 func (idx *Index) readLedgerLocked(node NodeID) ([]LedgerRecord, error) {
 	root := idx.ledgerDir()
+	if node != "" && !ledgerIDPattern.MatchString(string(node)) && string(node) != LedgerProject {
+		return nil, fmt.Errorf("%w: bad node id %q", ErrLedger, node)
+	}
+	renames, err := idx.readRenamesLocked()
+	if err != nil {
+		return nil, err
+	}
 	var dirs []string
 	if node != "" {
-		if !ledgerIDPattern.MatchString(string(node)) && string(node) != LedgerProject {
-			return nil, fmt.Errorf("%w: bad node id %q", ErrLedger, node)
+		// A renamed node's older records sit under its earlier ids.
+		for _, id := range renames.idsFor(node) {
+			dirs = append(dirs, filepath.Join(root, string(id)))
 		}
-		dirs = []string{filepath.Join(root, string(node))}
 	} else {
 		entries, err := os.ReadDir(root)
 		if err != nil {
@@ -374,23 +487,13 @@ func (idx *Index) readLedgerLocked(node NodeID) ([]LedgerRecord, error) {
 	}
 	out := []LedgerRecord{}
 	for _, d := range dirs {
-		files, err := os.ReadDir(d)
+		recs, err := idx.readLedgerDirLocked(d)
 		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
 			return nil, err
 		}
-		for _, f := range files {
-			if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(d, f.Name()))
-			if err != nil {
-				continue
-			}
-			var r LedgerRecord
-			if json.Unmarshal(data, &r) != nil || r.ID == "" || !ledgerKindOK[r.Kind] {
+		for _, r := range recs {
+			renames.resolve(&r)
+			if node != "" && r.NodeID != node && !(node == LedgerProject && r.NodeID == "") {
 				continue
 			}
 			out = append(out, r)
@@ -402,6 +505,61 @@ func (idx *Index) readLedgerLocked(node NodeID) ([]LedgerRecord, error) {
 		}
 		return out[i].ID < out[j].ID
 	})
+	return out, nil
+}
+
+// ledgerCacheEntry is a parsed record file, valid while its size and modification time hold.
+type ledgerCacheEntry struct {
+	modNano int64
+	size    int64
+	rec     LedgerRecord
+	ok      bool
+}
+
+// readLedgerDirLocked parses the record files in one directory. Files are cached by path,
+// size and modification time, so a read costs a stat per file instead of a parse. Unreadable
+// or unknown files are skipped. The result holds copies: callers may change them.
+func (idx *Index) readLedgerDirLocked(d string) ([]LedgerRecord, error) {
+	files, err := os.ReadDir(d)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if idx.ledgerCache == nil {
+		idx.ledgerCache = map[string]ledgerCacheEntry{}
+	}
+	var out []LedgerRecord
+	for _, f := range files {
+		if f.IsDir() || !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(d, f.Name())
+		info, err := f.Info()
+		if err != nil {
+			continue
+		}
+		ent, hit := idx.ledgerCache[path]
+		if !hit || ent.modNano != info.ModTime().UnixNano() || ent.size != info.Size() {
+			ent = ledgerCacheEntry{modNano: info.ModTime().UnixNano(), size: info.Size()}
+			if data, err := os.ReadFile(path); err == nil {
+				var r LedgerRecord
+				if json.Unmarshal(data, &r) == nil && r.ID != "" && ledgerKindOK[r.Kind] {
+					ent.rec, ent.ok = r, true
+				}
+			}
+			idx.ledgerCache[path] = ent
+		}
+		if !ent.ok {
+			continue
+		}
+		r := ent.rec
+		if r.Kind == LedgerObservation {
+			r.Result = observationLegacyResult(r)
+		}
+		out = append(out, r)
+	}
 	return out, nil
 }
 
@@ -471,7 +629,7 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 	edgeLatest := map[NodeID]LedgerRecord{}
 	var commands []string
 	for _, r := range all {
-		switch r.Kind {
+		switch effectiveKind(r) {
 		case LedgerFinding:
 			if r.NodeID != id {
 				continue
@@ -670,12 +828,14 @@ func (idx *Index) UpdateGated(id NodeID, in UpdateInput, override, by string) er
 // evidence outlives the call. by says who ran it. Commands that were not runnable are
 // recorded as such, never as a pass. A report with no results records nothing.
 func (idx *Index) RecordVerifyRun(rep VerifyReport, by string) ([]LedgerRecord, error) {
-	commit, _ := revParseHead(rep.Dir)
 	var out []LedgerRecord
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 	for _, r := range rep.Results {
-		rec, err := idx.appendLedgerLocked(LedgerRecord{Kind: LedgerVerifyRun, NodeID: rep.NodeID, By: by, Commit: commit, Command: r.Command, Result: r.Status, DurationMS: r.DurationMS})
+		state, why := observationState(r.Status, r.Reason)
+		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, State: state, Reason: why, NodeID: rep.NodeID, By: by, Command: r.Command, DurationMS: r.DurationMS, Fingerprint: rep.Fingerprint}
+		stampCheckout(&rec, rep.Dir)
+		rec, err := idx.appendLedgerLocked(rec)
 		if err != nil {
 			return out, err
 		}
@@ -872,12 +1032,22 @@ func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by st
 			result = r.Status
 		}
 	}
-	commit, _ := revParseHead(rep.Dir)
-	rec, err := idx.AppendLedger(LedgerRecord{Kind: LedgerEdgeProof, NodeID: dep, From: dependent, To: dep, By: by, Commit: commit, Command: strings.Join(cmds, "; "), Result: result})
+	status := result
+	rec := LedgerRecord{Kind: LedgerObservation, Source: ObsEdge, NodeID: dep, From: dependent, To: dep, By: by, Command: strings.Join(cmds, "; "), Fingerprint: rep.Fingerprint}
+	var why string
+	for _, r := range rep.Results {
+		if r.Status == status && r.Reason != "" {
+			why = r.Reason
+			break
+		}
+	}
+	rec.State, rec.Reason = observationState(status, why)
+	stampCheckout(&rec, rep.Dir)
+	out, err := idx.AppendLedger(rec)
 	if err != nil {
 		return nil, err
 	}
-	return &rec, nil
+	return &out, nil
 }
 
 // DoneBlockersFor lists why node id cannot be marked done now (empty when nothing blocks it).

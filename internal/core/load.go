@@ -44,6 +44,13 @@ type Index struct {
 	StageID  string
 	// DriftIgnore is the config.json drift_ignore globs, added to DefaultDriftIgnore.
 	DriftIgnore []string
+	// Trunk is the config.json "trunk" branch name used to find a node's commits ("" means
+	// main, then master). RepoVerify is the config.json "repo_verify" command list run at a
+	// merge commit.
+	Trunk      string
+	RepoVerify []string
+	// ledgerCache holds parsed ledger record files, keyed by path (see readLedgerDirLocked).
+	ledgerCache map[string]ledgerCacheEntry
 	// Scope is the config.json "scope" ("whole" or "partial"; "whole" when absent or
 	// invalid) and Parts the valid "parts" entries in file order (decision 0016).
 	Scope string
@@ -218,6 +225,8 @@ func (idx *Index) readConfig() error {
 		}
 		idx.DriftIgnore = append(idx.DriftIgnore, g)
 	}
+	idx.Trunk = strings.TrimSpace(idx.configString(obj, "trunk"))
+	idx.RepoVerify = idx.configStringList(obj, "repo_verify")
 	idx.Scope = ScopeWhole
 	if s := strings.TrimSpace(idx.configString(obj, configKeyScope)); s != "" {
 		if validScope(s) {
@@ -551,6 +560,8 @@ func (idx *Index) reload() error {
 	idx.MethodID = next.MethodID
 	idx.StageID = next.StageID
 	idx.DriftIgnore = next.DriftIgnore
+	idx.Trunk = next.Trunk
+	idx.RepoVerify = next.RepoVerify
 	idx.Scope = next.Scope
 	idx.Parts = next.Parts
 	idx.ProposalPolicy = next.ProposalPolicy

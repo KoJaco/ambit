@@ -166,7 +166,7 @@ func TestDoneGateFailedVerifyAndReviewRequirement(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 	idx.AppendLedger(LedgerRecord{Kind: LedgerVerifyRun, NodeID: "svc", Command: "true", Result: VerifyPassed})
-	idx.AppendLedger(LedgerRecord{Kind: LedgerReview, NodeID: "svc", Verdict: VerdictApprove, By: "reviewer", Commit: "abc"})
+	idx.AppendLedger(LedgerRecord{Kind: LedgerReview, NodeID: "svc", Verdict: VerdictApprove, By: "reviewer"})
 	if err := humanDone(idx, "", "h"); err != nil {
 		t.Fatal(err)
 	}

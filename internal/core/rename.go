@@ -113,7 +113,14 @@ func (idx *Index) applyRename(op operation) error {
 	if err := failApply("layouts"); err != nil {
 		return fail(err)
 	}
-	return idx.reload()
+	if err := idx.reload(); err != nil {
+		return err
+	}
+	// Records filed under the old id stay where they are; the alias keeps them on the node.
+	if _, err := idx.appendLedgerLocked(LedgerRecord{Kind: LedgerRename, From: old, To: nw, By: "ambit"}); err != nil {
+		idx.warn("ledger", fmt.Sprintf("rename %s -> %s: could not record the alias: %v", old, nw, err))
+	}
+	return nil
 }
 
 // slicesEqualIDsOrdered compares two id lists element by element.

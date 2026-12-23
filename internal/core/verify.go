@@ -73,6 +73,8 @@ type VerifyReport struct {
 	TimedOut    int      `json:"timed_out"`
 	NotRunnable int      `json:"not_runnable"`
 	Warnings    []string `json:"warnings"`
+	// Fingerprint is the environment the commands ran in.
+	Fingerprint *Fingerprint `json:"fingerprint,omitempty"`
 }
 
 // RunVerify runs the verify commands of a node, taken only from the model on disk (never
