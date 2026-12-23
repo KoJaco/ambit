@@ -134,3 +134,36 @@ func TestLedgerCLIPostsNewKinds(t *testing.T) {
 		t.Fatalf("%d %q %s", code, out.String(), errb.String())
 	}
 }
+
+func TestReadinessCLIListsLinesAndUnmet(t *testing.T) {
+	dir := t.TempDir()
+	if err := core.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := core.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.Create(core.CreateInput{ID: "api", Name: "API", Type: "service", Verify: []string{"true"}}); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := cmdReadiness(dir, []string{"--node", "api"}, &out, &errb); code != 0 {
+		t.Fatalf("%d %s", code, errb.String())
+	}
+	for _, want := range []string{"verify true", "missing", "unmet:", "may set:"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	out.Reset()
+	if code := cmdReadiness(dir, []string{"--node", "api", "--json"}, &out, &errb); code != 0 || !strings.Contains(out.String(), `"lines"`) {
+		t.Fatalf("json: %d %s", code, out.String())
+	}
+	if code := cmdReadiness(dir, []string{"--node", "ghost"}, &out, &errb); code == 0 {
+		t.Fatal("unknown node must fail")
+	}
+	if code := cmdReadiness(dir, nil, &out, &errb); code == 0 {
+		t.Fatal("usage")
+	}
+}
