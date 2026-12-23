@@ -14,6 +14,7 @@ import {
     ClipboardCheckIcon,
     HandGrabIcon,
     KeyboardIcon,
+    LayoutGridIcon,
     ListChecksIcon,
     ShieldCheckIcon,
     WorkflowIcon,
@@ -114,6 +115,12 @@ const CONTROL_BUTTON_GROUPS: Record<
             displayTitle: "Re-center",
             shortcut: "fit-view",
         },
+        {
+            tool: "tidy",
+            label: "Tidy layout",
+            displayTitle: "Tidy layout",
+            shortcut: "tidy-layout",
+        },
     ],
 };
 
@@ -134,6 +141,8 @@ function GetControlBarIcon({ tool }: { tool: ControlBarTool }) {
             return <RedoIcon className="w-4 h-4" />;
         case "recenter":
             return <ScanSearchIcon className="w-4 h-4" />;
+        case "tidy":
+            return <LayoutGridIcon className="w-4 h-4" />;
 
         default:
             return null;
@@ -215,6 +224,7 @@ export function ControlBar({
     selectedTool,
     onSelectTool,
     onRecenter,
+    onTidy,
     onZoomOut,
     onZoomIn,
     onUndo,
@@ -229,6 +239,8 @@ export function ControlBar({
     selectedTool: ControlBarTool;
     onSelectTool: (tool: ControlBarTool) => void;
     onRecenter?: () => void;
+    // Re-run the automatic layout on the level on screen.
+    onTidy?: () => void;
     onZoomOut?: () => void;
     onZoomIn?: () => void;
     onUndo?: () => void;
@@ -308,6 +320,9 @@ export function ControlBar({
             case "recenter":
                 onRecenter?.();
                 return;
+            case "tidy":
+                onTidy?.();
+                return;
             default:
                 return;
         }
@@ -328,6 +343,7 @@ export function ControlBar({
             "zoom-in": onZoomIn,
             "zoom-out": onZoomOut,
             "fit-view": onRecenter,
+            "tidy-layout": onTidy,
             "open-shortcuts": () =>
                 openPanel("shortcuts", shortcutsButtonRef.current),
             close: () => {

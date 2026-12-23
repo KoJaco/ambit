@@ -377,6 +377,26 @@ body {
     stroke: var(--primary);
     stroke-width: 3.5;
 }
+/* Focus mode: with a node selected, everything not next to it fades back. */
+.react-flow__node.focus-dim,
+.react-flow__edge.focus-dim {
+    opacity: 0.22;
+    transition: opacity 120ms ease-out;
+}
+.react-flow__edge.focus-edge .react-flow__edge-path {
+    stroke: var(--primary);
+    stroke-width: 2;
+}
+.react-flow__edge.focus-edge .react-flow__arrowhead polyline {
+    stroke: var(--primary) !important;
+    fill: var(--primary) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+    .react-flow__node.focus-dim,
+    .react-flow__edge.focus-dim {
+        transition: none;
+    }
+}
 /* No variable exists for handle size or visibility, so raise specificity. */
 .react-flow .react-flow__handle {
     width: 8px;

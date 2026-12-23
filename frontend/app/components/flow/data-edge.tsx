@@ -16,7 +16,7 @@ export function DataEdge(props: EdgeProps) {
             <EdgeLabelRenderer>
                 <div
                     className="nodrag nopan pointer-events-auto absolute max-w-[11rem]"
-                    style={edgeLabelStyle(labelX, labelY)}
+                    style={edgeLabelStyle(labelX, labelY, false, data?.dimmed)}
                 >
                     <span
                         title={edgeTitle(label, fromName, toName)}

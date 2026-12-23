@@ -157,6 +157,7 @@ export default function Home() {
         if (open) showReview();
     }
     const recenterRef = useRef<null | (() => void)>(null);
+    const tidyRef = useRef<null | (() => void | Promise<void>)>(null);
     const zoomRef = useRef<{ zoomIn: () => void; zoomOut: () => void } | null>(
         null
     );
@@ -226,6 +227,7 @@ export default function Home() {
                         selectedTool={tool}
                         onSelectTool={setTool}
                         onRecenter={() => recenterRef.current?.()}
+                        onTidy={() => void tidyRef.current?.()}
                         onZoomIn={() => zoomRef.current?.zoomIn()}
                         onZoomOut={() => zoomRef.current?.zoomOut()}
                         onUndo={historyView.canUndo && !historyView.busy ? () => void stepHistory("undo") : undefined}
@@ -274,6 +276,9 @@ export default function Home() {
                         }}
                         onRequestRecenterRef={(fn) => {
                             recenterRef.current = fn;
+                        }}
+                        onRequestTidyRef={(fn) => {
+                            tidyRef.current = fn;
                         }}
                         onRequestZoomRef={(api) => {
                             zoomRef.current = api;

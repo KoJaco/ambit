@@ -10,6 +10,7 @@ export type ShortcutId =
     | "zoom-in"
     | "zoom-out"
     | "fit-view"
+    | "tidy-layout"
     | "open-shortcuts"
     | "close";
 
@@ -81,6 +82,7 @@ export const shortcuts: Shortcut[] = [
             { code: "Digit1", mod: false, shift: true },
         ],
     },
+    { id: "tidy-layout", label: "Tidy layout (re-arrange this level)", group: "View", keys: ["L"], bindings: [{ key: "l", mod: false, shift: false }] },
     { id: "open-shortcuts", label: "Show keyboard shortcuts", group: "Help", keys: ["?"], bindings: [{ key: "?", mod: false }] },
     { id: "close", label: "Close dialog or panel", group: "Help", keys: ["Esc"], bindings: [{ key: "escape", mod: false }] },
 ];

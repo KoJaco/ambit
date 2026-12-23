@@ -169,6 +169,23 @@ export function layoutSignature(children: { id: string; group_id?: string }[]): 
         .join("\n");
 }
 
+// What a stored layout says about the level it was saved for: each id's position (members relative
+// to their parent) and the parent it had then, read from the saved membership signature. Used to
+// keep a layout that no longer matches the level exactly (nodes grouped elsewhere, a group opened)
+// instead of laying the whole level out again. Null when there is nothing to build it from.
+export function cachedPlacement(
+    positions: { id: string; x: number; y: number }[],
+    storedSig: string | null,
+): { id: string; parentId?: string; position: { x: number; y: number } }[] | null {
+    if (storedSig === null || positions.length === 0) return null;
+    const parentOf = new Map<string, string>();
+    for (const line of storedSig.split("\n")) {
+        const at = line.lastIndexOf(">");
+        if (at > 0 && at < line.length - 1) parentOf.set(line.slice(0, at), line.slice(at + 1));
+    }
+    return positions.map((p) => ({ id: p.id, parentId: parentOf.get(p.id), position: { x: p.x, y: p.y } }));
+}
+
 // A cached layout is trusted only when it covers exactly the nodes on screen and its stored
 // membership signature is present and equal to the current one.
 export function layoutUsable(
@@ -181,28 +198,6 @@ export function layoutUsable(
     if (cachedIds.length !== ids.length) return false;
     const cached = new Set(cachedIds);
     return ids.every((id) => cached.has(id));
-}
-
-export type OverBudgetHint = {
-    message: string;
-    largest: { id: string; name: string; members: number }[];
-};
-
-// Non-blocking hint. Never collapses anything itself.
-export function overBudgetHint(
-    visibleCount: number,
-    budget: number,
-    groups: { id: string; name: string; members: number }[],
-): OverBudgetHint | null {
-    if (visibleCount <= budget || groups.length === 0) return null;
-    const largest = [...groups]
-        .sort((a, b) => b.members - a.members || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-        .slice(0, 3);
-    const names = largest.map((group) => group.name).join(", ");
-    return {
-        message: `${visibleCount} nodes shown (budget ${budget}). Consider collapsing: ${names}.`,
-        largest,
-    };
 }
 
 // Open groups on the current response with their member counts.

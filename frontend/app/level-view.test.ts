@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    cachedPlacement,
     canExpandChild,
     groupTints,
     memberSignature,
@@ -10,7 +11,6 @@ import {
     sizeFloors,
     layoutSignature,
     layoutUsable,
-    overBudgetHint,
     resolveExpanded,
     sanitizeViewModes,
     setMode,
@@ -101,35 +101,6 @@ describe("resolveExpanded depth", () => {
         const two = resolveExpanded([node("a", 1), node("b", 1)], {}, defaults);
         expect(one).toEqual(two);
         expect(one).toEqual(["a", "b"]);
-    });
-});
-
-describe("overBudgetHint", () => {
-    const groups = [
-        { id: "a", name: "Alpha", members: 3 },
-        { id: "b", name: "Beta", members: 9 },
-        { id: "c", name: "Gamma", members: 6 },
-        { id: "d", name: "Delta", members: 1 },
-    ];
-
-    it("is null within budget or with nothing to collapse", () => {
-        expect(overBudgetHint(24, 24, groups)).toBeNull();
-        expect(overBudgetHint(30, 24, [])).toBeNull();
-    });
-
-    it("names the largest groups first, at most three", () => {
-        const hint = overBudgetHint(30, 24, groups);
-        expect(hint?.largest.map((g) => g.id)).toEqual(["b", "c", "a"]);
-        expect(hint?.message).toContain("Beta, Gamma, Alpha");
-        expect(hint?.message).toContain("30");
-    });
-
-    it("breaks ties by name", () => {
-        const hint = overBudgetHint(30, 24, [
-            { id: "x", name: "Zed", members: 4 },
-            { id: "y", name: "Abe", members: 4 },
-        ]);
-        expect(hint?.largest.map((g) => g.name)).toEqual(["Abe", "Zed"]);
     });
 });
 
@@ -325,5 +296,26 @@ describe("sizeFloors", () => {
     it("keeps none without a toggle, and none for containers that are gone", () => {
         expect(sizeFloors(false, { g: size }, before, before)).toEqual({});
         expect(sizeFloors(true, { g: size }, before, [{ id: "a" }])).toEqual({});
+    });
+});
+
+describe("cachedPlacement", () => {
+    it("reads each saved node's old parent from the saved signature", () => {
+        const placed = cachedPlacement(
+            [
+                { id: "a", x: 1, y: 2 },
+                { id: "b", x: 3, y: 4 },
+            ],
+            layoutSignature([{ id: "a" }, { id: "b", group_id: "a" }]),
+        );
+        expect(placed).toEqual([
+            { id: "a", parentId: undefined, position: { x: 1, y: 2 } },
+            { id: "b", parentId: "a", position: { x: 3, y: 4 } },
+        ]);
+    });
+
+    it("has nothing to offer without a signature or positions", () => {
+        expect(cachedPlacement([{ id: "a", x: 0, y: 0 }], null)).toBeNull();
+        expect(cachedPlacement([], "a>")).toBeNull();
     });
 });

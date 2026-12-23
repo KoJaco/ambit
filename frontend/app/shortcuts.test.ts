@@ -43,6 +43,12 @@ describe("matchShortcut", () => {
         expect(matchShortcut(key("1", { code: "Digit1" }))).toBeNull();
     });
 
+    it("matches L for tidy layout, but not with a modifier", () => {
+        expect(matchShortcut(key("l"))).toBe("tidy-layout");
+        expect(matchShortcut(key("L", { shiftKey: true }))).toBeNull();
+        expect(matchShortcut(key("l", { ctrlKey: true }))).toBeNull();
+    });
+
     it("matches Delete and Backspace, and ignores them in fields", () => {
         expect(matchShortcut(key("Delete"))).toBe("delete");
         expect(matchShortcut(key("Backspace"))).toBe("delete");
@@ -118,6 +124,6 @@ describe("labels", () => {
     it("groups every shortcut once", () => {
         const groups = shortcutsByGroup();
         expect(groups.map((g) => g.group)).toEqual(["Tools", "History", "View", "Help"]);
-        expect(groups.flatMap((g) => g.items).length).toBe(10);
+        expect(groups.flatMap((g) => g.items).length).toBe(11);
     });
 });

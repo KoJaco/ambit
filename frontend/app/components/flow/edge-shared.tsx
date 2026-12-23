@@ -18,6 +18,8 @@ export type FlowEdgeData = {
     toName?: string;
     labelIndex?: number;
     labelCount?: number;
+    // Focus mode: this edge is not next to the selection.
+    dimmed?: boolean;
 };
 
 // Pills are compact and single-line: label only, ellipsis past 11rem. Detail goes in the title.
@@ -32,9 +34,10 @@ export const edgePillDrillableClass = "hover:border-primary/50 hover:text-primar
 // beat a neighbouring pill that comes later in the DOM.
 export const LABEL_Z = 10000;
 export const LABEL_Z_RAISED = 20000;
-export const edgeLabelStyle = (x: number, y: number, raised = false): CSSProperties => ({
+export const edgeLabelStyle = (x: number, y: number, raised = false, dimmed = false): CSSProperties => ({
     transform: `translate(-50%, -50%) translate(${x}px,${y}px)`,
     zIndex: raised ? LABEL_Z_RAISED : LABEL_Z,
+    ...(dimmed ? { opacity: 0.2 } : {}),
 });
 
 // Hover text for a pill: the full label plus the from -> to detail kept off the canvas.
