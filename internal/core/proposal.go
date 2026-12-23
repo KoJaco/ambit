@@ -1299,6 +1299,9 @@ type modelSnapshot struct {
 	// local is local.json (the machine-local assignment); localOK is false when absent.
 	local   []byte
 	localOK bool
+	// renames are the rename records in the project ledger directory at snapshot time: a
+	// rollback removes any created since, so a failed accept leaves no alias behind.
+	renames map[string]bool
 }
 
 func readDirFiles(dir string) (map[string][]byte, error) {
@@ -1373,7 +1376,7 @@ func (idx *Index) snapshotModel() (modelSnapshot, error) {
 	if err != nil {
 		return modelSnapshot{}, err
 	}
-	return modelSnapshot{index: index, nodes: nodes, layouts: layouts, config: config, configOK: configOK, local: local, localOK: localOK}, nil
+	return modelSnapshot{index: index, nodes: nodes, layouts: layouts, config: config, configOK: configOK, local: local, localOK: localOK, renames: idx.renameRecordFiles()}, nil
 }
 
 // restoreFiles writes a snapshot back to disk (it does not reload the index).
@@ -1390,7 +1393,10 @@ func (idx *Index) restoreFiles(snap modelSnapshot) error {
 	if err := restoreFile(filepath.Join(idx.arch(), "config.json"), snap.config, snap.configOK); err != nil {
 		return err
 	}
-	return restoreFile(filepath.Join(idx.arch(), "local.json"), snap.local, snap.localOK)
+	if err := restoreFile(filepath.Join(idx.arch(), "local.json"), snap.local, snap.localOK); err != nil {
+		return err
+	}
+	return idx.removeRenameRecordsExcept(snap.renames)
 }
 
 // rollbackAccept restores the model and the proposal manifest to their state before

@@ -1,8 +1,10 @@
 package core
 
 import (
+	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // ledgerRenames maps node ids a node used to have to the id it has now. A record filed under
@@ -12,6 +14,40 @@ import (
 // move.
 type ledgerRenames struct {
 	list []LedgerRecord // rename records, oldest first
+	// alive says whether a node id exists now. A record written under an old id after the
+	// rename (by a worktree that had not seen it) still belongs to the renamed node.
+	alive func(NodeID) bool
+}
+
+// renameRecordFiles lists the rename record files in the project ledger directory.
+func (idx *Index) renameRecordFiles() map[string]bool {
+	out := map[string]bool{}
+	entries, err := os.ReadDir(filepath.Join(idx.ledgerDir(), LedgerProject))
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), "-"+string(LedgerRename)+"-") {
+			out[e.Name()] = true
+		}
+	}
+	return out
+}
+
+// removeRenameRecordsExcept deletes rename records that are not in keep: a rolled-back
+// accept must not leave an alias for a rename that did not happen.
+func (idx *Index) removeRenameRecordsExcept(keep map[string]bool) error {
+	for name := range idx.renameRecordFiles() {
+		if keep[name] {
+			continue
+		}
+		path := filepath.Join(idx.ledgerDir(), LedgerProject, name)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		delete(idx.ledgerCache, path)
+	}
+	return nil
 }
 
 // readRenamesLocked loads the rename records, which live in the project directory.
@@ -20,7 +56,7 @@ func (idx *Index) readRenamesLocked() (ledgerRenames, error) {
 	if err != nil {
 		return ledgerRenames{}, err
 	}
-	var rn ledgerRenames
+	rn := ledgerRenames{alive: func(n NodeID) bool { return idx.Nodes[n] != nil }}
 	for _, r := range recs {
 		if r.Kind == LedgerRename {
 			rn.list = append(rn.list, r)
@@ -57,6 +93,21 @@ func (rn ledgerRenames) id(n NodeID, at string) NodeID {
 	for _, r := range rn.list {
 		if n == r.From && at < r.At {
 			n = r.To
+		}
+	}
+	// An id that no longer exists but was renamed away: the record was written after the
+	// rename by a checkout that had not seen it. Follow the rename. An id that exists again
+	// (a node recreated under the old name) is left alone.
+	for hops := 0; hops < len(rn.list) && rn.alive != nil && !rn.alive(n); hops++ {
+		moved := false
+		for _, r := range rn.list {
+			if n == r.From {
+				n, moved = r.To, true
+				break
+			}
+		}
+		if !moved {
+			break
 		}
 	}
 	return n

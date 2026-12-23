@@ -220,6 +220,7 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	}
 	if r.Kind != LedgerObservation {
 		r.Source, r.State, r.Fingerprint = "", "", nil
+		r.Dirty, r.DiffHash = false, ""
 	}
 	if r.Kind != LedgerMerge {
 		r.ObservationIDs, r.Branch = nil, ""
@@ -262,8 +263,8 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	if r.Kind == LedgerMerge {
 		for _, oid := range r.ObservationIDs {
 			o, err := idx.findLedgerLocked(oid)
-			if err != nil || o.Kind != LedgerObservation {
-				return r, fmt.Errorf("%w: observation_ids entry %q is not an existing observation", ErrLedger, oid)
+			if err != nil || o.Kind != LedgerObservation || o.Source != ObsRepo || o.Commit != r.Commit {
+				return r, fmt.Errorf("%w: observation_ids entry %q is not a repo observation taken at the merge commit", ErrLedger, oid)
 			}
 		}
 	}

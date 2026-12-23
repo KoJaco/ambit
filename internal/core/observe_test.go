@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -85,5 +86,24 @@ func TestObserveRepoRunsConfiguredCommandsAtTheMergeCommit(t *testing.T) {
 	commitFile(t, dir, "x.txt", "x", "later")
 	if _, err := idx.ObserveRepo(dir, "svc", head, "ci"); !errors.Is(err, ErrLedger) {
 		t.Fatalf("wrong checkout: %v", err)
+	}
+}
+
+func TestObserveScopeOnTrunkAndDriftWithoutGlobsAreNotPasses(t *testing.T) {
+	idx, dir := planRepo(t)
+	gitCmd(t, dir, "branch", "-M", "main")
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service", Scope: []string{"svc/**"}, Implementation: []string{"svc/**"}})
+	mustCreate(t, idx, CreateInput{ID: "bare", Name: "Bare", Type: "service"})
+	writeFile(t, filepath.Join(dir, "svc", "wip.go"), "x")
+	r, err := idx.Observe(ObserveOptions{Root: dir, NodeID: "svc", Source: ObsScope})
+	if err != nil || r.State != CheckNotConfigured || !strings.Contains(r.Reason, "committed work was not examined") {
+		t.Fatalf("on trunk one uncommitted file must not read as a pass: %+v %v", r, err)
+	}
+	r, err = idx.Observe(ObserveOptions{Root: dir, NodeID: "bare", Source: ObsDrift})
+	if err != nil || r.State != CheckNotConfigured {
+		t.Fatalf("a node with no globs has nothing to drift against: %+v %v", r, err)
+	}
+	if _, err := idx.ObserveRepo(dir, "ghost", "HEAD", "ci"); !errors.Is(err, ErrLedger) {
+		t.Fatalf("an unknown node is refused before any command runs: %v", err)
 	}
 }

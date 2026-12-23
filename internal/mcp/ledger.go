@@ -180,9 +180,9 @@ func (e *toolEnv) handleGetLedger(_ context.Context, _ *sdkmcp.CallToolRequest, 
 
 // attribution lists the node's commits, or nil when the checkout is not a git repository.
 func (e *toolEnv) attribution(id core.NodeID, worktree string) *core.Attribution {
-	dir := e.dir
-	if worktree != "" {
-		dir = worktree
+	dir, err := core.CheckoutDir(e.dir, worktree)
+	if err != nil {
+		return nil
 	}
 	att, err := e.idx.NodeAttribution(dir, id, "")
 	if err != nil {

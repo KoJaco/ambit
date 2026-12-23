@@ -97,6 +97,8 @@ func TestClassifyOpsTable(t *testing.T) {
 		{"create protected", create(func(n *Node) { n.Protected = true }), false, BlockSensitive},
 		{"create shared", create(func(n *Node) { n.Shared = true }), false, BlockSensitive},
 		{"create human gates", create(func(n *Node) { n.HumanGates = []HumanGate{{Kind: GateCredential}} }), false, BlockSensitive},
+		{"create requires", create(func(n *Node) { n.Requires = &Requires{Env: []string{"AWS_SECRET_ACCESS_KEY"}} }), false, BlockSensitive},
+		{"update requires", upd(svc, []string{"requires"}, func(n *Node) { n.Requires = &Requires{Tools: []string{"curl"}} }), false, BlockSensitive},
 		{"create gates others", create(func(n *Node) { n.Gates = []NodeID{"dep"} }), false, BlockSensitive},
 		// ALWAYS HUMAN: structural ops
 		{"delete node", PolicyOp{Op: OpDeleteNode, NodeID: "dep", Current: dep}, false, BlockDelete},

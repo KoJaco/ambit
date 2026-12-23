@@ -89,7 +89,11 @@ func TestNewKindsAreValidated(t *testing.T) {
 			t.Fatalf("case %d should be rejected: %v", i, err)
 		}
 	}
-	obs, err := idx.AppendLedger(LedgerRecord{Kind: LedgerObservation, NodeID: "svc", Source: ObsRepo, State: CheckPass, Command: "go test ./..."})
+	obs, err := idx.AppendLedger(LedgerRecord{Kind: LedgerObservation, NodeID: "svc", Source: ObsRepo, State: CheckPass, Command: "go test ./...", Commit: head})
+	other, _ := idx.AppendLedger(LedgerRecord{Kind: LedgerObservation, NodeID: "svc", Source: ObsScope, State: CheckPass})
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerMerge, NodeID: "svc", Commit: head, ObservationIDs: []string{other.ID}}); !errors.Is(err, ErrLedger) {
+		t.Fatalf("a merge links only repo observations taken at its commit: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,5 +172,63 @@ func TestLedgerCacheSeesNewRecords(t *testing.T) {
 		if len(recs) != i+1 {
 			t.Fatalf("after append %d read %d", i+1, len(recs))
 		}
+	}
+}
+
+func TestRolledBackRenameLeavesNoAlias(t *testing.T) {
+	idx, dir := ledgerNode(t, nil)
+	mustCreate(t, idx, CreateInput{ID: "other", Name: "Other", Type: "service"})
+	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerFinding, NodeID: "svc", Severity: SeverityBlocker, Text: "still open"}); err != nil {
+		t.Fatal(err)
+	}
+	pid, err := idx.Stage(StageInput{Source: OpRenameNode, Ops: []StageOp{
+		{Op: OpRenameNode, NodeID: "svc", NewID: "service"},
+		{Op: OpRenameNode, NodeID: "other", NewID: "other-two"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first rename completes (and writes its alias); the second fails, so the accept rolls back.
+	layouts := 0
+	applyHook = func(step string) error {
+		if step == "layouts" {
+			layouts++
+			if layouts == 2 {
+				return errors.New("boom")
+			}
+		}
+		return nil
+	}
+	defer func() { applyHook = nil }()
+	res, err := idx.AcceptAll(pid)
+	if err != nil || len(res.Failed) != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	applyHook = nil
+	if !idx.HasNode("svc") || idx.HasNode("service") {
+		t.Fatal("the model rolled back")
+	}
+	if names := idx.renameRecordFiles(); len(names) != 0 {
+		t.Fatalf("a rolled-back rename leaves no alias: %v", names)
+	}
+	if blockers, _ := idx.DoneBlockersFor("svc"); len(blockers) == 0 {
+		t.Fatal("the open blocker still gates svc")
+	}
+	_ = dir
+}
+
+func TestRecordWrittenUnderOldIdAfterRenameStillFollows(t *testing.T) {
+	idx, dir := ledgerNode(t, nil)
+	pid, err := idx.Stage(StageInput{Source: OpRenameNode, Ops: []StageOp{{Op: OpRenameNode, NodeID: "svc", NewID: "service"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptAllOK(t, idx, pid)
+	// A checkout that had not seen the rename files a blocker under the old id, after it.
+	writeFile(t, filepath.Join(dir, ".arch", "ledger", "svc", "99990101T000000.000001Z-finding-late0001.json"),
+		`{"schema":2,"id":"99990101T000000.000001Z-finding-late0001","kind":"finding","node_id":"svc","at":"9999-01-01T00:00:00.000001Z","severity":"blocker","text":"late"}`)
+	sum, err := idx.LedgerSummaryFor("service")
+	if err != nil || len(sum.OpenFindings) != 1 {
+		t.Fatalf("a late record under the old id follows the rename: %+v %v", sum, err)
 	}
 }

@@ -32,7 +32,14 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 	rec := LedgerRecord{Kind: LedgerObservation, Source: opts.Source, NodeID: opts.NodeID, By: opts.By}
 	switch opts.Source {
 	case ObsScope:
-		files, base, err := BranchFiles(dir, opts.Base)
+		idx.mu.Lock()
+		trunk := idx.Trunk
+		idx.mu.Unlock()
+		want := opts.Base
+		if want == "" && trunk != "" {
+			want = trunkBase(dir, trunk)
+		}
+		files, base, err := BranchFiles(dir, want)
 		if err != nil {
 			return rec, err
 		}
@@ -41,7 +48,13 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 			return rec, err
 		}
 		rec.Command = "scope against " + base
+		// With no trunk to compare against, or on trunk, the base is HEAD and only uncommitted
+		// changes are visible: committed work is not examined, so this is not a pass.
+		head, herr := revParseHead(dir)
+		blind := herr == nil && head == base && opts.Base == "" && (trunk != "" || onTrunkOrNoTrunk(dir))
 		switch {
+		case blind:
+			rec.State, rec.Reason = CheckNotConfigured, "no trunk to compare with, or the checkout is on it: only uncommitted changes were seen and committed work was not examined; pass a base"
 		case len(files) == 0:
 			rec.State, rec.Reason = CheckNotConfigured, "no changed files against "+base+": nothing was checked"
 		case len(viol) > 0:
@@ -56,6 +69,14 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 		}
 		rec.State, rec.Reason = rep.State, joinReasons(rep.Problems)
 	case ObsDrift:
+		idx.mu.Lock()
+		n := idx.Nodes[opts.NodeID]
+		noGlobs := n != nil && len(n.Implementation) == 0 && len(n.Scope) == 0
+		idx.mu.Unlock()
+		if noGlobs {
+			rec.State, rec.Reason = CheckNotConfigured, "the node has no implementation or scope globs: nothing was checked"
+			break
+		}
 		rep, err := DriftWith(idx, DriftOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID})
 		if err != nil {
 			return rec, err
@@ -90,6 +111,9 @@ func joinReasons(problems []string) string {
 func (idx *Index) ObserveRepo(dir string, node NodeID, commit, by string) ([]LedgerRecord, error) {
 	if dir == "" {
 		dir = idx.Dir
+	}
+	if !idx.HasNode(node) {
+		return nil, fmt.Errorf("%w: node %q does not exist", ErrLedger, node)
 	}
 	full, err := resolveCommit(dir, commit)
 	if err != nil {

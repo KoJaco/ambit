@@ -104,6 +104,10 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 	if n == nil {
 		return rep, fmt.Errorf("%w: %q", ErrNotFound, opts.NodeID)
 	}
+	if len(cmds) == 0 {
+		// Nothing runs, so there is nothing to probe: no tool is executed for its version.
+		req = nil
+	}
 	fp, lacking := environmentFingerprint(ctx, dir, req)
 	rep.Fingerprint = &fp
 	var requiredEnv []string
@@ -160,6 +164,10 @@ func verifyTimeout(s int) time.Duration {
 	}
 	return time.Duration(s) * time.Second
 }
+
+// CheckoutDir is the checkout to look at: root, or the git worktree filesDir when given. A
+// worktree of a different repository is refused.
+func CheckoutDir(root, filesDir string) (string, error) { return checkoutDir(root, filesDir) }
 
 func checkoutDir(root, filesDir string) (string, error) {
 	if root == "" {

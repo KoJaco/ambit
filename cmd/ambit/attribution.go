@@ -39,9 +39,10 @@ func cmdAttribution(dir string, args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ambit attribution: %v\n", err)
 		return 1
 	}
-	checkout := dir
-	if worktree != "" {
-		checkout = worktree
+	checkout, err := core.CheckoutDir(dir, worktree)
+	if err != nil {
+		fmt.Fprintf(stderr, "ambit attribution: %v\n", err)
+		return 1
 	}
 	att, err := idx.NodeAttribution(checkout, core.NodeID(node), base)
 	if err != nil {

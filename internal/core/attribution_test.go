@@ -123,3 +123,41 @@ func readFileString(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+func TestStampTrailersSkipsEmptyMessagesAndReplays(t *testing.T) {
+	idx, dir := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service"})
+	t.Setenv("AMBIT_NODE", "svc")
+	empty := filepath.Join(t.TempDir(), "MSG")
+	writeFile(t, empty, "\n# Please enter the commit message\n# Lines starting with '#' are ignored\n")
+	if err := StampTrailers(dir, empty, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFileString(t, empty); strings.Contains(got, "Ambit-") {
+		t.Fatalf("an empty message stays empty so git can abort the commit:\n%s", got)
+	}
+	// A cherry-pick in progress is somebody else's commit being replayed.
+	gitDir := strings.TrimSpace(gitCmd(t, dir, "rev-parse", "--git-dir"))
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(dir, gitDir)
+	}
+	writeFile(t, filepath.Join(gitDir, "CHERRY_PICK_HEAD"), "abc\n")
+	msg := filepath.Join(t.TempDir(), "MSG2")
+	writeFile(t, msg, "replayed commit\n")
+	if err := StampTrailers(dir, msg, "message", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFileString(t, msg); strings.Contains(got, "Ambit-") {
+		t.Fatalf("replayed commits are not stamped:\n%s", got)
+	}
+}
+
+func TestNodeAttributionRefusesOptionLikeBase(t *testing.T) {
+	idx, dir := planRepo(t)
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service"})
+	for _, base := range []string{"--output=/tmp/x", "nope-not-a-ref"} {
+		if _, err := idx.NodeAttribution(dir, "svc", base); err == nil {
+			t.Fatalf("base %q must be refused", base)
+		}
+	}
+}

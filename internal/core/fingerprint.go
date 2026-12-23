@@ -64,12 +64,18 @@ func toolVersion(ctx context.Context, dir, tool string) string {
 	}
 	cctx, cancel := context.WithTimeout(ctx, toolVersionTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, path, "--version")
+	arg := "--version"
+	if tool == "go" {
+		arg = "version" // go has no --version flag
+	}
+	cmd := exec.CommandContext(cctx, path, arg)
 	cmd.Dir = dir
-	out, _ := cmd.CombinedOutput()
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
 	line := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	if line == "" || len(line) > 200 {
-		line = "unknown"
+	if err != nil || line == "" || len(line) > 200 {
+		// Only a real answer is cached: a timeout or a tool without a version flag is not.
+		return "unknown"
 	}
 	toolVersions.Store(path, line)
 	return line

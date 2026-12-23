@@ -18,7 +18,10 @@ func StampTrailers(dir, msgFile, source string, warn io.Writer) error {
 	case "merge", "squash":
 		return nil
 	}
-	node := strings.TrimSpace(os.Getenv("AMBIT_NODE"))
+	if trailerNoOp(dir, msgFile) {
+		return nil
+	}
+	node := trailerValue(os.Getenv("AMBIT_NODE"))
 	var idx *Index
 	if i, err := Open(dir); err == nil {
 		idx = i
@@ -60,4 +63,31 @@ func trailerValue(v string) string {
 		v = v[:100]
 	}
 	return v
+}
+
+// trailerNoOp reports whether the message should be left alone: it has no content yet (a bare
+// `git commit` template: adding a trailer would defeat git's abort on an empty message), or the
+// commit is being replayed by a rebase, cherry-pick or revert, which are not this checkout's
+// own work.
+func trailerNoOp(dir, msgFile string) bool {
+	if data, err := os.ReadFile(msgFile); err == nil {
+		content := false
+		for _, line := range strings.Split(string(data), "\n") {
+			if t := strings.TrimSpace(line); t != "" && !strings.HasPrefix(t, "#") {
+				content = true
+				break
+			}
+		}
+		if !content {
+			return true
+		}
+	}
+	for _, name := range []string{"rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD"} {
+		if p, err := gitPath(dir, name); err == nil {
+			if _, err := os.Stat(p); err == nil {
+				return true
+			}
+		}
+	}
+	return false
 }

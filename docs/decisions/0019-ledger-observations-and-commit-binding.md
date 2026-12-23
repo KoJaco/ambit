@@ -66,6 +66,10 @@ follow-ups on commits and the read cost.
 - [ ] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
 - [ ] MCP write tools for claims and observations for subagents (stage 31).
 - [ ] SSE event for ledger changes; cap or archive old observations.
+- [ ] Stamp observations before the run, not after: capture HEAD, dirty and diff hash before the first command and flag a change by the end (review of stage 28, finding 5).
+- [ ] Match trailers through rename aliases so a renamed node keeps its attributed commits; one `git log --name-only` instead of a `git show` per commit (findings 7 and 11).
+- [ ] Hash untracked file contents in `diff_hash`, treat a failed `git diff` as unknown, resolve node_modules/.bin tools for the fingerprint (findings 8 and 12).
+- [ ] `ambit hook install`: treat an identical existing hook as installed and say what was written (finding 13).
 - [ ] Record the real identity behind `by` when ambit supports more than one user (ADR 0018).
 
 ## References
