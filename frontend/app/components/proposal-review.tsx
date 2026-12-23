@@ -626,7 +626,7 @@ export function ProposalReview({
                     ) : null}
                     <div
                         ref={listRef}
-                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-2 pb-1"
+                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-9 overflow-y-auto px-2 pb-1"
                     >
                         {summaries.map((proposal) => {
                             const diff = diffs[proposal.proposal_id];
