@@ -15,7 +15,7 @@ import {
     ListChecks,
     Trash2,
     TriangleAlert,
-    XCircle,
+    X,
 } from "lucide-react";
 import {
     acceptAll,
@@ -734,7 +734,6 @@ export function ProposalReview({
                                                             label={`Accept all changes in ${truncateLabel(title)}`}
                                                             tooltip="Accept all"
                                                             icon={ListChecks}
-                                                            tone="primary"
                                                             disabled={busy}
                                                             onClick={() => {
                                                                 const plan =
@@ -760,7 +759,7 @@ export function ProposalReview({
                                                         <IconButton
                                                             label={`Reject all changes in ${truncateLabel(title)}`}
                                                             tooltip="Reject all"
-                                                            icon={XCircle}
+                                                            icon={X}
                                                             tone="danger"
                                                             disabled={busy}
                                                             onClick={() =>
@@ -895,6 +894,7 @@ export function ProposalReview({
                                     {proposal.unreadable ? null : (
                                         <div className="px-2 pb-2">
                                             <SheetSection
+                                                nested
                                                 id={changesId}
                                                 title={`Changes (${rows.length})`}
                                                 open={listOpen}

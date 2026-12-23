@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { acceptAll, getFindings, getInbox, postLedger, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
-import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XCircleIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
 import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "../inbox";
 import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
@@ -237,14 +237,14 @@ export function InboxSheet({
                         </p>
                         {(row.node_ids ?? []).length > 0 ? <p className="mt-1 break-words text-xs text-muted-foreground">{(row.node_ids ?? []).join(", ")}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <IconButton icon={ListChecksIcon} tone="primary" tooltip="Accept all" label={`Accept proposal ${row.key}`} disabled={busy} onClick={() =>
+                            <IconButton icon={ListChecksIcon} tooltip="Accept all" label={`Accept proposal ${row.key}`} disabled={busy} onClick={() =>
                                     void act(row.key, async () => {
                                         const res = await acceptAll(row.key);
                                         const bad = [...res.failed.map((f) => `${f.op} ${f.node_id}: ${f.error}`), ...res.skipped.map((s) => `skipped: ${s.reason ?? "not applied"}`)];
                                         if (bad.length > 0) throw new Error(`Not accepted: ${bad.join("; ")}`);
                                     })
                                 } />
-                            <IconButton icon={XCircleIcon} tone="danger" tooltip="Reject" label={`Reject proposal ${row.key}`} disabled={busy} onClick={() => void act(row.key, () => rejectAll(row.key))} />
+                            <IconButton icon={XIcon} tone="danger" tooltip="Reject" label={`Reject proposal ${row.key}`} disabled={busy} onClick={() => void act(row.key, () => rejectAll(row.key))} />
                         </div>
                     </>
                 ) : null}

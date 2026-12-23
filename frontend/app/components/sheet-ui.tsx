@@ -25,6 +25,7 @@ export function SheetSection({
     onToggle,
     id,
     flat = false,
+    nested = false,
     children,
 }: {
     title: ReactNode;
@@ -33,10 +34,12 @@ export function SheetSection({
     onToggle: () => void;
     id: string;
     flat?: boolean;
+    // Sits inside another card: its radius is the parent's minus the gap between them.
+    nested?: boolean;
     children: ReactNode;
 }) {
     return (
-        <div className={clsx("shrink-0", !flat && sheetCardClass)}>
+        <div className={clsx("shrink-0", !flat && (nested ? "rounded-lg border border-border bg-accent/25" : sheetCardClass))}>
             <button
                 type="button"
                 aria-expanded={open}
@@ -44,7 +47,7 @@ export function SheetSection({
                 onClick={onToggle}
                 className={clsx(
                     "flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-medium hover:bg-accent/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
-                    !flat && (open ? "rounded-t-[14px]" : "rounded-[14px]"),
+                    !flat && (nested ? (open ? "rounded-t-[7px]" : "rounded-[7px]") : open ? "rounded-t-[14px]" : "rounded-[14px]"),
                 )}
             >
                 <span className="flex min-w-0 flex-col gap-1">
