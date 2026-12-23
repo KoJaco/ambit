@@ -293,6 +293,8 @@ export type BuildBadge = {
     // Advisory: names of unfinished dependencies the node waits on.
     blockedBy: { id: string; name: string }[];
     done: boolean;
+    /** Freed by a merge record although not done. */
+    releasedByMerge?: boolean;
     inCycle: boolean;
     // One line for the screen reader and the badge text.
     text: string;
@@ -317,9 +319,10 @@ export function buildBadge(
     const blockedBy = item.blocked_by.map((b) => ({ id: b, name: nameOf?.(b) ?? names.get(b) ?? b }));
     const parts = [`wave ${item.wave}`];
     if (item.done) parts.push("done");
+    if (item.released && !item.done) parts.push("released by merge");
     if (blockedBy.length) parts.push(`blocked by ${blockedBy.map((b) => b.name).join(", ")}`);
     if (inCycle) parts.push("in a dependency cycle");
-    return { wave: item.wave, blockedBy, done: item.done, inCycle, text: parts.join(" · ") };
+    return { wave: item.wave, blockedBy, done: item.done, releasedByMerge: !!item.released && !item.done, inCycle, text: parts.join(" · ") };
 }
 
 export type DependsOption = { id: string; name: string };

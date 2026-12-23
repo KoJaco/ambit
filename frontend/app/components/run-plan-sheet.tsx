@@ -88,6 +88,7 @@ function Chip({
                 <Icon aria-hidden className="size-3.5" />
                 {item.done ? "Done" : CLASS_LABEL[item.class]}
                 {state ? ` · ${state}` : ""}
+                {item.released && !item.done ? " · released by merge" : ""}
             </p>
             {item.blocked_by.length > 0 && !item.done ? (
                 <p className="mt-0.5 text-xs break-words">

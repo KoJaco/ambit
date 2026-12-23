@@ -85,11 +85,11 @@ export function Breadcrumbs({
                                 /
                             </span>
                             {current ? (
-                                <span aria-current="page" className="px-1">
+                                <span aria-current="page" className="px-1" title={crumb.id}>
                                     {crumb.name}
                                 </span>
                             ) : (
-                                <Link to={crumb.href} className={linkClass}>
+                                <Link to={crumb.href} className={linkClass} title={crumb.id}>
                                     {crumb.name}
                                 </Link>
                             )}

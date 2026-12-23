@@ -520,3 +520,24 @@ func TestConfigDriftIgnoreAddRefusesNonArray(t *testing.T) {
 		t.Fatalf("config rewritten: %s", data)
 	}
 }
+
+func TestConfigDonePolicy(t *testing.T) {
+	dir := initDir(t, "--no-mcp")
+	var out, errw bytes.Buffer
+	if code := cmdConfig(dir, []string{"done-policy", "architect", "on"}, &out, &errw); code != 0 {
+		t.Fatalf("%d %s", code, errw.String())
+	}
+	idx, err := core.Open(dir)
+	if err != nil || !idx.DonePolicyNow().ArchitectMayMarkDone {
+		t.Fatalf("%v", err)
+	}
+	if code := cmdConfig(dir, []string{"done-policy", "architect", "off"}, &out, &errw); code != 0 {
+		t.Fatalf("%d %s", code, errw.String())
+	}
+	if idx, _ := core.Open(dir); idx.DonePolicyNow().ArchitectMayMarkDone {
+		t.Fatal("off")
+	}
+	if code := cmdConfig(dir, []string{"done-policy", "architect", "maybe"}, &out, &errw); code != 1 {
+		t.Fatal(code)
+	}
+}

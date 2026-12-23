@@ -36,6 +36,9 @@ type PolicyInfo struct {
 	// Effective is true only when AutoAccept is on and the stage is build.
 	Effective bool   `json:"effective"`
 	Reason    string `json:"reason,omitempty"`
+	// ArchitectMayMarkDone is done_policy.architect_may_mark_done, shown read-only: it is set
+	// with `ambit config done-policy`, not from the UI.
+	ArchitectMayMarkDone bool `json:"architect_may_mark_done"`
 }
 
 // BuildStage is the only stage in which auto-accept is effective.
@@ -62,7 +65,7 @@ func (idx *Index) ProposalPolicyInfo() PolicyInfo {
 }
 
 func (idx *Index) policyInfoLocked() PolicyInfo {
-	info := PolicyInfo{AutoAccept: idx.ProposalPolicy.AutoAccept, Stage: idx.effectiveStageLocked()}
+	info := PolicyInfo{AutoAccept: idx.ProposalPolicy.AutoAccept, Stage: idx.effectiveStageLocked(), ArchitectMayMarkDone: idx.DonePolicy.ArchitectMayMarkDone}
 	switch {
 	case !info.AutoAccept:
 		info.Reason = "auto_accept is off"
@@ -169,7 +172,7 @@ type PolicyModel struct {
 // share. Every other field an update changes needs a human too unless a rule allows it.
 var sensitiveFields = map[string]bool{
 	"stage": true, "risk": true, "review": true, "human_gates": true, "shared": true,
-	"protected": true, "verify": true, "gates": true, "external": true, "requires": true,
+	"protected": true, "verify": true, "gates": true, "external": true, "requires": true, "releases_on": true,
 }
 
 // nodeKeyValues flattens a node to its JSON keys (including unknown keys) plus "spec" and

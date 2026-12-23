@@ -323,11 +323,20 @@ Direct, read-only. Returns the advisory build order derived from `depends_on` an
 ```
 {scope?,
  order: [{id, name, status, done, wave, class, depends_on, blocked_by,
-          contract_changed?, gates?, gated_by?, human_gates?: [{index, kind, note?, cleared}]}],
+          contract_changed?, gates?, gated_by?, human_gates?: [{index, kind, note?, cleared}],
+          releases_on, released?, released_by?}],
  waves: string[][], cycles: string[][], unordered: string[],
  externals: [{id, name, status, human_gates?}],
  ready_now: string[], max_parallel: number, parallel_set: string[]}
 ```
+
+`releases_on` is the node's effective release policy: `merged` (a `merge` ledger record for the node
+frees the nodes that depend on it) or `accepted` (only status `done` does). Unset, it is derived:
+`accepted` for high risk, protected, human-gated or review-required nodes, `merged` otherwise; set the
+node field `releases_on` to override (a change to it needs a human to accept the proposal). `released`
+is true, with the merge record's id in `released_by`, when a merge record frees dependents although
+the node is not done; its status is unchanged and `blocked_by`, `ready_now` and `blocks_count` treat
+it as finished (it stays in `in_flight` while awaiting review, and is not offered as `startable`). Containers with children are not released by a merge record. A merge record releases for as long as the node is not done; reopening a node does not re-block dependents. A project that posts no merge records behaves as before.
 
 Only buildable nodes (leaves, or containers with `implementation` globs) are ordered; `wave`
 is 1-based and nodes in one wave can be built in parallel. `blocked_by` lists unmet
@@ -499,6 +508,16 @@ sets `needs_review` (this is what `get_readiness` reports as `may_set.finish_sta
 policy open (agents may complete); a project turns it on with `method_overrides.completion`
 in `config.json` or in a user method. The human UI and HTTP status control are not gated.
 
+**Session role and the done policy** (stage 30). The session's role is `architect` when started with
+`--role architect` and `implementer` otherwise; its actor name is `AMBIT_ACTOR` or the role. Both
+are labels, not authentication. An implementer session may not set `done` on a node whose effective
+`releases_on` is `accepted`. With `done_policy.architect_may_mark_done` on (config.json, set with
+`ambit config done-policy architect on|off`, off by default) an architect session may set `done`
+on a node in `needs_review` when: no milestone is open, the ledger gate passes, the latest review is an
+approve whose `actor` is set and differs from every `Ambit-Actor` that committed for the node, and
+the evidence has no `fail` or `not_runnable` line and no `missing` verify, scope or edge line.
+Stale evidence never blocks. If who committed cannot be told (no attributed commits, even through the merge record's range, or a commit without `Ambit-Actor`), the call is refused: install the hook with `AMBIT_ACTOR` set. The refusal lists what is missing.
+
 > Changed in stage 22: `pass` on `check_deliverables`, `run_verify` and `check_dependents` is now
 > false when nothing was checked (use `state`), and `get_build_order` gains `startable` and
 > `in_flight`. (`check_done`, which these notes once covered, was removed in stage 29; see
@@ -603,10 +622,21 @@ warnings}`. Same environment, timeout and trust rules as `run_verify`.
 
 `record_review`, `record_finding`, `resolve_finding`, `record_decision`, `answer_decision`,
 `record_change_note` (append-only, not read-only annotated, safe for subagents) and `get_ledger`
-and `get_node_round` (read-only; the brief, ledger summary, done blockers, build state and `attribution` in one call; `get_ledger` takes an optional `worktree` with `node_id`). See [`ledger.md`](ledger.md). A finding the owner handed to an agent (`assignee: "agent"`) needs a `reason` when `resolve_finding` closes it. `update_node_status done` is refused while the ledger
+and `get_node_round` (read-only; the brief, ledger summary, done blockers, build state and `attribution` in one call; `get_ledger` takes an optional `worktree` with `node_id`). See [`ledger.md`](ledger.md). A finding the owner handed to an agent (`assignee: "agent"`) needs a `reason` when `resolve_finding` closes it. `resolve_finding` with `status: needs_owner` (and a `reason`) says the finding is not the agent's to close: it leaves the agent's list and shows in the owner's inbox with the reason, stays unresolved and still blocks done. Records written over MCP carry the session's `actor` and `role`. `update_node_status done` is refused while the ledger
 holds a blocker, an unanswered decision, a missing approve review (review-required or high risk)
 or missing passing verify evidence; the error lists the record ids. `run_verify` and
 `check_dependents` append `verify_run` records.
+
+#### `list_inbox(assignee?, node_id?)`
+
+Direct, read-only. What is waiting on someone, most blocking first: `{rows: [{kind, key, node_id,
+node_name, assignee, blocks_count, at, severity?, text, reason?, ...payload}]}`. Kinds: `decision`,
+`owner` (a finding an agent sent back with `needs_owner`; `reason` is the agent's), `finding`, `sync`
+(text out of date), `review` (a node in `needs_review`, `blockers` = why done is refused), `gate`
+(uncleared human gate) and `proposal` (pending, with id, source, time and nodes touched).
+`assignee` is `human` or `agent` (a finding handed to an agent); `assignee: agent` lists what is
+yours to fix. `blocks_count` is how many unfinished nodes wait on the row's node. The UI inbox shows
+the same list (`GET /api/inbox?assignee=&node=`).
 
 #### `check_contract_sync(node_id, worktree?)`
 

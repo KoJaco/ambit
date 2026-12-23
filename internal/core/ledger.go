@@ -55,7 +55,16 @@ const (
 	FindingOpen     = "open"
 	FindingResolved = "resolved"
 	FindingWaived   = "waived"
+	// FindingNeedsOwner is an agent saying a finding is not its to close: it leaves the agent's
+	// list and shows in the owner's inbox with the agent's reason. It is neither resolved nor
+	// waived, so the finding still counts as open for the done gate.
+	FindingNeedsOwner = "needs_owner"
 )
+
+// findingIsOpen reports whether a finding's latest status leaves it unresolved.
+func findingIsOpen(cur string) bool {
+	return cur == "" || cur == FindingOpen || cur == FindingNeedsOwner
+}
 
 // AssigneeAgent on a finding_status hands the finding to an agent. It is a mark beside the
 // status, not a status: the finding stays open (so older readers and the done gate still see
@@ -90,7 +99,7 @@ type LedgerRecord struct {
 	Text     string `json:"text,omitempty"`
 	// finding_status, decision_answer: the record being updated or answered.
 	Ref string `json:"ref,omitempty"`
-	// finding_status: open, resolved or waived.
+	// finding_status: open, resolved, waived or needs_owner.
 	Status string `json:"status,omitempty"`
 	// finding_status: "agent" or empty. On a finding view, the latest status record's value.
 	Assignee string `json:"assignee,omitempty"`
@@ -378,8 +387,16 @@ func validateLedger(r LedgerRecord) error {
 		}
 		return need("text", r.Text)
 	case LedgerFindingStatus:
-		if r.Status != FindingOpen && r.Status != FindingResolved && r.Status != FindingWaived {
-			return bad("finding_status status must be open, resolved or waived")
+		if r.Status != FindingOpen && r.Status != FindingResolved && r.Status != FindingWaived && r.Status != FindingNeedsOwner {
+			return bad("finding_status status must be open, resolved, waived or needs_owner")
+		}
+		if r.Status == FindingNeedsOwner {
+			if r.Assignee != "" {
+				return bad("a needs_owner finding_status leaves the agent's list: assignee must be empty")
+			}
+			if err := need("reason", r.Reason); err != nil {
+				return err
+			}
 		}
 		if r.Assignee != "" && r.Assignee != AssigneeAgent {
 			return bad("finding_status assignee must be agent or empty")
@@ -659,7 +676,7 @@ func (idx *Index) ledgerSummaryLocked(id NodeID) (LedgerSummary, error) {
 			if cur == "" {
 				cur = FindingOpen
 			}
-			if cur == FindingOpen {
+			if findingIsOpen(cur) {
 				r.Assignee = assignee[r.ID]
 				sum.OpenFindings = append(sum.OpenFindings, LedgerFindingView{LedgerRecord: r, Current: cur})
 			}
@@ -910,9 +927,12 @@ func (idx *Index) OpenLedgerItems() ([]LedgerFindingView, []LedgerDecisionView, 
 	for _, r := range all {
 		switch r.Kind {
 		case LedgerFinding:
-			if cur := status[r.ID]; (cur == "" || cur == FindingOpen) && idx.Nodes[r.NodeID] != nil {
+			if cur := status[r.ID]; findingIsOpen(cur) && idx.Nodes[r.NodeID] != nil {
 				r.Assignee = assignee[r.ID]
-				f = append(f, LedgerFindingView{LedgerRecord: r, Current: FindingOpen})
+				if cur == "" {
+					cur = FindingOpen
+				}
+				f = append(f, LedgerFindingView{LedgerRecord: r, Current: cur})
 			}
 		case LedgerDecision:
 			if _, ok := answered[r.ID]; !ok && (r.NodeID == "" || idx.Nodes[r.NodeID] != nil) {

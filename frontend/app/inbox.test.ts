@@ -1,41 +1,23 @@
 import { describe, expect, it } from "vitest";
-import type { BuildItem, LedgerDecision, LedgerFinding } from "./api";
-import { blockingText, agentFindings, agentPrompt, buildInbox, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "./inbox";
+import type { InboxRow } from "./api";
+import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "./inbox";
 
-function item(over: Partial<BuildItem> & { id: string }): BuildItem {
-    return { name: over.id.toUpperCase(), status: "in_progress", done: false, wave: 1, class: "agent-parallel", depends_on: [], blocked_by: [], blocks_count: 0, ...over };
-}
-const finding = (id: string, node: string, severity: LedgerFinding["severity"]): LedgerFinding => ({ id, kind: "finding", node_id: node, at: "t", severity, text: id, current: "open" });
-const decision = (id: string, affects: string[]): LedgerDecision => ({ id, kind: "decision", at: "t", question: id, affects, answered: false });
+const row = (over: Partial<InboxRow> & { key: string }): InboxRow => ({ kind: "finding", assignee: "human", blocks_count: 0, text: over.key, ...over });
 
-describe("buildInbox", () => {
-    const plan = {
-        order: [
-            item({ id: "a", blocks_count: 4, status: "needs_review" }),
-            item({ id: "b", blocks_count: 1, human_gates: [{ index: 0, kind: "credential", cleared: false }, { index: 1, kind: "phone", cleared: true }] }),
-            item({ id: "c", blocks_count: 0, done: true, human_gates: [{ index: 0, kind: "install", cleared: false }] }),
-        ],
-    };
+describe("inbox rows from the server", () => {
+    const rows = [row({ key: "f1" }), row({ key: "f2", assignee: "agent", finding: { id: "f2", kind: "finding", node_id: "a", at: "t", current: "open" } }), row({ key: "p1", kind: "proposal" })];
 
-    it("orders by how many nodes a row holds up, then kind, then severity", () => {
-        const rows = buildInbox({ plan, findings: [finding("f-minor", "b", "minor"), finding("f-block", "b", "blocker")], decisions: [decision("d1", ["b"])] });
-        expect(rows.map((r) => r.key)).toEqual(["review:a", "d1", "f-block", "f-minor", "gate:b:0"]);
+    it("keeps the server's order and splits out what is with an agent", () => {
+        expect(humanRows(rows).map((r) => r.key)).toEqual(["f1", "p1"]);
+        expect(agentRows(rows).map((r) => r.key)).toEqual(["f2"]);
     });
-
-    it("skips cleared gates and gates on done nodes", () => {
-        const keys = buildInbox({ plan, findings: [], decisions: [] }).map((r) => r.key);
-        expect(keys).not.toContain("gate:b:1");
-        expect(keys).not.toContain("gate:c:0");
-    });
-
-    it("falls back to the id when a node is not in the plan", () => {
-        const [row] = buildInbox({ plan: null, findings: [finding("f", "ghost", "major")], decisions: [] });
-        expect(row).toMatchObject({ nodeName: "ghost", blocks: 0 });
-    });
-
-    it("labels a project-wide decision", () => {
-        const [row] = buildInbox({ plan: null, findings: [], decisions: [{ ...decision("d", []), node_id: undefined }] });
-        expect(row).toMatchObject({ kind: "decision", nodeName: "Project" });
+    it("readyToMarkDone follows the server's done blockers", () => {
+        const review = [
+            row({ key: "review:a", kind: "review", node_id: "a", blockers: ["review is required and the latest review is not an approve"] }),
+            row({ key: "review:b", kind: "review", node_id: "b" }),
+            row({ key: "f", node_id: "c" }),
+        ];
+        expect(readyToMarkDone(review)).toEqual(["b"]);
     });
 });
 
@@ -48,30 +30,8 @@ describe("helpers", () => {
     it("labelWithId shows the id beside a different name", () => {
         expect(labelWithId("Payments", "pay-svc")).toBe("Payments (pay-svc)");
         expect(labelWithId("pay-svc", "pay-svc")).toBe("pay-svc");
-    });
-    it("readyToMarkDone follows the server's done blockers, not a client copy of the gate", () => {
-        const plan = { order: [item({ id: "a", status: "needs_review" }), item({ id: "b", status: "needs_review" })] };
-        const rows = buildInbox({ plan, findings: [], decisions: [], doneBlockers: { a: ["review is required and the latest review is not an approve"] } });
-        expect(readyToMarkDone(rows)).toEqual(["b"]);
-        expect(rows.find((r) => r.key === "review:a")).toMatchObject({ blockers: [expect.stringContaining("review is required")] });
-    });
-    it("text out of date with the design is its own row, after findings", () => {
-        const plan = { order: [item({ id: "a", blocks_count: 2 })] };
-        const rows = buildInbox({ plan, findings: [finding("f", "a", "minor")], decisions: [], textStale: { a: ["rec1"] } });
-        expect(rows.map((r) => r.kind)).toEqual(["finding", "sync"]);
-        expect(rows[1]).toMatchObject({ nodeName: "A", recordIds: ["rec1"] });
-    });
-    it("a done node is never a review row", () => {
-        const plan = { order: [item({ id: "a", status: "needs_review", done: true })] };
-        expect(buildInbox({ plan, findings: [], decisions: [] })).toEqual([]);
-    });
-    it("a decision counts its own node and every affected node", () => {
-        const plan = { order: [item({ id: "a", blocks_count: 2 }), item({ id: "b", blocks_count: 5 })] };
-        const [row] = buildInbox({ plan, findings: [], decisions: [{ ...decision("d", ["b"]), node_id: "a" }] });
-        expect(row).toMatchObject({ nodeId: "a", blocks: 5 });
-    });
-    it("labelWithId has no empty parentheses for a project-wide row", () => {
         expect(labelWithId("Project", "")).toBe("Project");
+        expect(labelWithId(undefined, "x")).toBe("x");
     });
     it("parseRefusal splits the reasons from the override prompt", () => {
         expect(parseRefusal('ledger gate: node "api" cannot be done: verify evidence is fail; open blocker finding x; pass override with a reason to record it and proceed')).toEqual({
@@ -87,18 +47,19 @@ describe("helpers", () => {
         expect(isGateRefusal('ledger gate: node "a" cannot be done: open blocker finding x')).toBe(true);
         expect(isGateRefusal("request failed (500)")).toBe(false);
     });
+    it("ageText", () => {
+        const now = Date.parse("2026-12-23T12:00:00Z");
+        expect(ageText("2026-12-23T11:59:50Z", now)).toBe("just now");
+        expect(ageText("2026-12-23T11:00:00Z", now)).toBe("1 hour ago");
+        expect(ageText("2026-12-20T12:00:00Z", now)).toBe("3 days ago");
+        expect(ageText(undefined, now)).toBe("");
+        expect(ageText("nope", now)).toBe("");
+    });
 });
 
 describe("agent hand-off", () => {
-    const mine = finding("f-mine", "a", "blocker");
-    const theirs = { ...finding("f-agent", "a", "minor"), assignee: "agent" };
-
-    it("does not count a handed-off finding as waiting on you", () => {
-        expect(buildInbox({ plan: null, findings: [mine, theirs], decisions: [] }).map((r) => r.key)).toEqual(["f-mine"]);
-        expect(agentFindings([mine, theirs]).map((f) => f.id)).toEqual(["f-agent"]);
-    });
-    it("writes a prompt naming the finding, node and tool", () => {
-        const text = agentPrompt(theirs);
-        for (const part of ["f-agent", "node a", "get_node_round", "resolve_finding", "reason"]) expect(text).toContain(part);
+    it("writes a prompt naming the finding, node, tool and the way back", () => {
+        const text = agentPrompt({ id: "f-agent", node_id: "a" });
+        for (const part of ["f-agent", "node a", "get_node_round", "resolve_finding", "reason", "needs_owner"]) expect(text).toContain(part);
     });
 });

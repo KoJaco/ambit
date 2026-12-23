@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,12 +23,18 @@ func Run(ctx context.Context, dir string) error {
 
 // RoleArchitect is the only non-default role. A server started with it also registers
 // accept_proposal (decision 0017).
-const RoleArchitect = "architect"
+const RoleArchitect = core.RoleArchitect
+
+// RoleImplementer labels records written by a default (non-architect) session.
+const RoleImplementer = "implementer"
 
 // Options configures an MCP server.
 type Options struct {
 	// Role is "" (the default) or RoleArchitect.
 	Role string
+	// Actor names the session on the records it writes. Empty uses AMBIT_ACTOR, then the role
+	// ("architect" or "implementer"). It is a label, not an authenticated identity.
+	Actor string
 }
 
 // RunWith is Run with options.
@@ -56,7 +63,10 @@ func RunWith(ctx context.Context, dir string, opts Options) error {
 	// initialize), so a later method change is only visible through get_started.
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "ambit", Version: "v1"},
 		&sdkmcp.ServerOptions{Instructions: idx.ActiveMethod().Guidance})
-	env := &toolEnv{idx: idx, dir: dir, role: opts.Role}
+	env := &toolEnv{idx: idx, dir: dir, role: opts.Role, actor: opts.Actor}
+	if env.actor == "" {
+		env.actor = strings.TrimSpace(os.Getenv("AMBIT_ACTOR"))
+	}
 	registerTools(srv, env)
 	return srv.Run(ctx, &sdkmcp.StdioTransport{})
 }
@@ -67,6 +77,8 @@ type toolEnv struct {
 	// role is the --role the server was started with; accept_proposal exists only for
 	// RoleArchitect.
 	role string
+	// actor is the session's label on the records it writes; see sessionActor.
+	actor string
 
 	originOnce sync.Once
 	origin     string
@@ -109,6 +121,7 @@ func registerTools(srv *sdkmcp.Server, env *toolEnv) {
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "check_scope", Annotations: readOnly, Description: "Check whether files are in scope for a node. The result is advisory: node_id is supplied by the caller, so the protected-node owner exemption applies to whatever node you name. Protection is authoritative only for ambit check, which uses the assignment a human set."}, env.handleCheckScope)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "get_graph", Annotations: readOnly, Description: "Return the whole model compactly: nodes (id, name, type, parent, status, depends_on, has_contract), relationships (has_contract), and a summary of pending proposals. Contract bodies are left out unless include_contracts is true. Read this before authoring so you reuse ids and avoid duplicates."}, env.handleGetGraph)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "list_proposals", Annotations: readOnly, Description: "List pending proposals (id, source, summary, operations)."}, env.handleListProposals)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "list_inbox", Annotations: readOnly, Description: listInboxDescription}, env.handleListInbox)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "get_readiness", Annotations: readOnly, Description: getReadinessDescription}, env.handleGetReadiness)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "get_proposal", Annotations: readOnly, Description: "Report what happened to a proposal by id: pending (with per-operation status), accepted, rejected, partial (some accepted, some rejected) or withdrawn. Finished proposals stay queryable (the 100 most recently resolved)."}, env.handleGetProposal)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "wait_for_proposal", Annotations: readOnly, Description: "Block until the architect has accepted or rejected every operation of a proposal you staged, or the timeout passes (default 60 s, max 300 s; some MCP clients give up on a call sooner, so pass a smaller timeout_s and call again), then return its state. Use it instead of asking the architect to reply 'accepted'. If timed_out is true (state pending, with a hint) the proposal is still pending: tell the architect and call it again."}, env.handleWaitForProposal)
@@ -128,4 +141,20 @@ func registerTools(srv *sdkmcp.Server, env *toolEnv) {
 	if env.role == RoleArchitect {
 		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: "accept_proposal", Description: acceptProposalDescription}, env.handleAcceptProposal)
 	}
+}
+
+// sessionRole is the role the session's records and status changes carry.
+func (e *toolEnv) sessionRole() string {
+	if e.role == RoleArchitect {
+		return RoleArchitect
+	}
+	return RoleImplementer
+}
+
+// sessionActor is who the session's records name: AMBIT_ACTOR, else the role.
+func (e *toolEnv) sessionActor() string {
+	if e.actor != "" {
+		return e.actor
+	}
+	return e.sessionRole()
 }

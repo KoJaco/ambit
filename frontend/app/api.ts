@@ -272,6 +272,8 @@ export type NodePlanFields = {
     gates?: string[];
     /** Tools and environment variable names the node's verify commands need. */
     requires?: { tools?: string[]; env?: string[] };
+    /** When this node frees the nodes that depend on it; empty uses the default derived from risk. */
+    releases_on?: "merged" | "accepted" | "";
 };
 
 export type NodePatch = NodePlanFields & {
@@ -477,6 +479,11 @@ export type BuildItem = {
     human_gates?: GateState[];
     /** Unfinished nodes waiting on this one, directly or through others. */
     blocks_count?: number;
+    /** Effective release policy: merged (a merge record frees dependents) or accepted (done does). */
+    releases_on?: "merged" | "accepted";
+    /** Freed by a merge record although not done. */
+    released?: boolean;
+    released_by?: string;
 };
 
 export type ExternalItem = {
@@ -971,6 +978,8 @@ export function deletePart(id: string): Promise<ScopeInfo> {
 // Architect auto-accept policy and audit log (decision 0017).
 export type ProposalPolicyInfo = {
     auto_accept: boolean;
+    /** done_policy.architect_may_mark_done; read-only here, set with `ambit config done-policy`. */
+    architect_may_mark_done?: boolean;
     stage: string;
     // True only when auto_accept is on and the stage is "build".
     effective: boolean;
@@ -1158,6 +1167,7 @@ export type Readiness = {
     lines: ReadinessLine[];
     unmet: string[];
     done_blockers: string[];
+    release?: { policy: "merged" | "accepted"; state: "released_by_done" | "released_by_merge" | "awaiting_merge" | "awaiting_acceptance"; merge_record?: string; merge_commit?: string };
     may_set: { agent_may_complete: boolean; review_required: boolean; finish_status: string; partial?: boolean; reason?: string; note?: string };
     milestones?: { id: string; label?: string; status?: string; scope?: string[]; commits: string[]; lines: ReadinessLine[]; unmet: string[] }[];
     warnings: string[];
@@ -1183,11 +1193,42 @@ export function getFindings(
     return send("/findings", { signal });
 }
 
+// One thing waiting on a person or an agent, from GET /inbox (and the list_inbox tool).
+export type InboxRowKind = "decision" | "owner" | "finding" | "sync" | "review" | "gate" | "proposal";
+export type InboxRow = {
+    kind: InboxRowKind;
+    key: string;
+    node_id?: string;
+    node_name?: string;
+    assignee: "human" | "agent";
+    blocks_count: number;
+    at?: string;
+    severity?: string;
+    text: string;
+    /** What an agent said when it sent a finding to the owner. */
+    reason?: string;
+    finding?: LedgerFinding;
+    decision?: LedgerDecision;
+    blockers?: string[];
+    record_ids?: string[];
+    gate?: GateState;
+    proposal?: ProposalSummary;
+    node_ids?: string[];
+};
+
+export function getInbox(opts: { assignee?: "human" | "agent"; node?: string } = {}, signal?: AbortSignal): Promise<{ rows: InboxRow[] }> {
+    const q = new URLSearchParams();
+    if (opts.assignee) q.set("assignee", opts.assignee);
+    if (opts.node) q.set("node", opts.node);
+    const qs = q.toString();
+    return send(`/inbox${qs ? `?${qs}` : ""}`, { signal });
+}
+
 export type LedgerPost =
     | {
           kind: "finding_status";
           ref: string;
-          status: "resolved" | "waived" | "open";
+          status: "resolved" | "waived" | "open" | "needs_owner";
           assignee?: "agent";
           reason?: string;
           by?: string;
@@ -1208,6 +1249,8 @@ export type LedgerPost =
           node_id: string;
           verdict: "approve" | "changes" | "blocker";
           by: string;
+          actor?: string;
+          role?: string;
           commit?: string;
       };
 

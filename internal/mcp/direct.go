@@ -101,7 +101,7 @@ type updateStatusOut struct {
 
 func (e *toolEnv) handleUpdateNodeStatus(_ context.Context, _ *sdkmcp.CallToolRequest, in updateStatusIn) (*sdkmcp.CallToolResult, updateStatusOut, error) {
 	st := core.Status(in.Status)
-	if err := e.idx.UpdateStatusGated(core.NodeID(in.NodeID), st); err != nil {
+	if err := e.idx.UpdateStatusAs(core.NodeID(in.NodeID), st, core.StatusCaller{Role: e.sessionRole(), Actor: e.sessionActor()}); err != nil {
 		return nil, updateStatusOut{}, err
 	}
 	return nil, updateStatusOut{NodeID: in.NodeID, Status: in.Status}, nil

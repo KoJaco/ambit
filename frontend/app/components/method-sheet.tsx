@@ -414,6 +414,12 @@ export function MethodSheet({
                                     {policyError}
                                 </p>
                             ) : null}
+                            <p className="mt-3 text-sm">
+                                <span className="font-medium">Architect may mark done:</span> {policy.architect_may_mark_done ? "on" : "off"}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                When on, an architect agent session may set done on a node in review once another actor has approved it and no evidence line failed or is missing. Change it with <code>ambit config done-policy architect on|off</code>.
+                            </p>
                         </section>
                     ) : null}
 

@@ -17,7 +17,7 @@ const ledgerGuidance = "Evidence is recorded in the committed ledger (.arch/ledg
 const (
 	recordReviewDescription     = "Record the verdict of a review of a node (approve, changes or blocker) with the commit you reviewed and the ids of the findings it produced. Append-only. " + ledgerGuidance
 	recordFindingDescription    = "Record a finding about a node: severity blocker (the node must not be done), major or minor, a location (path:line) and what is wrong. Returns its id. Append-only. " + ledgerGuidance
-	resolveFindingDescription   = "Set a finding to resolved, waived (needs a reason) or open again, by finding id. Append-only: a new status record is written; the finding itself is never edited. A finding the owner assigned to an agent (assignee agent) needs a reason saying what you did when you resolve it. " + ledgerGuidance
+	resolveFindingDescription   = "Set a finding to resolved, waived (needs a reason), open again, or needs_owner (needs a reason: use it when a finding assigned to you is not yours to close; it leaves your list and goes to the owner, and still blocks done), by finding id. Append-only: a new status record is written; the finding itself is never edited. A finding the owner assigned to an agent (assignee agent) needs a reason saying what you did when you resolve it. " + ledgerGuidance
 	recordDecisionDescription   = "Record an owner decision that is still open: the question and the nodes it affects. The affected nodes cannot be done until answer_decision answers it. Use this instead of leaving the question in chat. " + ledgerGuidance
 	answerDecisionDescription   = "Answer an open decision by id (the owner's answer, and who gave it). " + ledgerGuidance
 	recordChangeNoteDescription = "Record an out-of-scope change made for a node's sake (plumbing, manifests, route mounts, docs): the paths, why, and which nodes it serves, so it is not invisible. " + ledgerGuidance
@@ -44,7 +44,7 @@ type recordFindingIn struct {
 
 type resolveFindingIn struct {
 	FindingID string `json:"finding_id" jsonschema:"id of the finding"`
-	Status    string `json:"status" jsonschema:"resolved, waived or open"`
+	Status    string `json:"status" jsonschema:"resolved, waived, open, or needs_owner (not yours to close: say why in reason; it goes to the owner)"`
 	Reason    string `json:"reason,omitempty" jsonschema:"required when waived, and when resolving a finding assigned to an agent: what was done"`
 	Commit    string `json:"commit,omitempty" jsonschema:"the commit that fixed it"`
 	By        string `json:"by,omitempty" jsonschema:"who changed the status"`
@@ -97,6 +97,13 @@ func toIDs(in []string) []core.NodeID {
 }
 
 func (e *toolEnv) appendOut(r core.LedgerRecord) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	// The session says who wrote the record; `by` stays the free-text name the caller gave.
+	if r.Actor == "" {
+		r.Actor = e.sessionActor()
+	}
+	if r.Role == "" {
+		r.Role = e.sessionRole()
+	}
 	rec, err := e.idx.AppendLedger(r)
 	if err != nil {
 		return nil, ledgerRecordOut{}, err
@@ -133,6 +140,16 @@ func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequ
 	// A close keeps the mark so the owner is told; re-opening keeps the finding assigned.
 	if assignee == core.AssigneeAgent && in.Status != core.FindingOpen && strings.TrimSpace(in.Reason) == "" {
 		return nil, ledgerRecordOut{}, fmt.Errorf("finding %q was assigned to you: give a reason saying what you did", in.FindingID)
+	}
+	if sum2, err := e.idx.LedgerSummaryFor(rec.NodeID); err == nil {
+		for _, f := range sum2.OpenFindings {
+			if f.ID == in.FindingID && f.Current == core.FindingNeedsOwner && in.Status != core.FindingOpen && strings.TrimSpace(in.Reason) == "" {
+				return nil, ledgerRecordOut{}, fmt.Errorf("finding %q was sent to the owner: give a reason saying what changed", in.FindingID)
+			}
+		}
+	}
+	if in.Status == core.FindingNeedsOwner {
+		assignee = "" // it leaves the agent's list
 	}
 	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFindingStatus, NodeID: rec.NodeID, Ref: in.FindingID, Status: in.Status, Assignee: assignee, Reason: in.Reason, Commit: in.Commit, By: in.By})
 }

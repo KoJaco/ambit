@@ -2,7 +2,7 @@ import clsx from "clsx";
 import { PlusIcon, XIcon, CircleDashedIcon, EyeIcon, EyeOffIcon, SignalHighIcon, SignalLowIcon, SignalMediumIcon } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { BuildOrder, NodeContract, NodeReview, NodeRisk } from "../api";
-import { REVIEW_OPTIONS, RISK_OPTIONS, VERIFY_ITEM_MAX, VERIFY_MAX_ITEMS, verifyProblems } from "../node-review";
+import { RELEASES_OPTIONS, REVIEW_OPTIONS, RISK_OPTIONS, VERIFY_ITEM_MAX, VERIFY_MAX_ITEMS, verifyProblems } from "../node-review";
 import { Select } from "./ui/select";
 import type { DependsOption } from "../node-contract";
 import {
@@ -309,6 +309,7 @@ export function BuildBadges({
         <ul className="flex flex-wrap gap-1.5" aria-label="Build order (advisory)">
             {badge.wave !== null ? <li className={clsx(pill, "bg-primary/10 font-medium text-primary")}>wave {badge.wave}</li> : null}
             {badge.done ? <li className={clsx(pill, "bg-muted text-muted-foreground")}>done</li> : null}
+            {badge.releasedByMerge ? <li className={clsx(pill, "bg-muted text-foreground")}>released by merge</li> : null}
             {badge.blockedBy.length > 0 ? (
                 <li className={clsx(pill, "bg-muted text-foreground")}>blocked by {badge.blockedBy.map((b) => b.name).join(", ")}</li>
             ) : null}
@@ -333,10 +334,17 @@ export function ReviewFields({
     verify,
     onChange,
     serverError,
+    releasesOn,
+    releasesDefault,
+    onReleasesOn,
 }: {
     risk: NodeRisk | undefined;
     review: NodeReview | undefined;
     verify: string[] | undefined;
+    /** releases_on as set on the node ("" or undefined = derived) and the value the server would derive. */
+    releasesOn?: string;
+    releasesDefault?: "merged" | "accepted";
+    onReleasesOn?: (next: "" | "merged" | "accepted") => void;
     onChange: (next: { risk: NodeRisk; review: NodeReview; verify: string[] }) => void;
     serverError?: string | null;
 }) {
@@ -383,6 +391,26 @@ export function ReviewFields({
                     options={REVIEW_OPTIONS.map((o) => ({ ...o, icon: <ReviewIcon value={o.value} /> }))}
                 />
             </div>
+            {onReleasesOn ? (
+                <div className="flex flex-col gap-1.5">
+                    <label htmlFor={`${uid}-releases`} className={labelClass}>
+                        Frees dependents
+                    </label>
+                    <Select
+                        id={`${uid}-releases`}
+                        value={releasesOn ?? ""}
+                        onChange={(next) => onReleasesOn(next as "" | "merged" | "accepted")}
+                        options={RELEASES_OPTIONS}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                        {releasesOn
+                            ? releasesOn === "merged"
+                                ? "Nodes that depend on this one start once a merge record exists for it, before review is finished."
+                                : "Nodes that depend on this one wait until this node is done."
+                            : `Default here: ${releasesDefault === "accepted" ? "when accepted (done)" : "when merged"}. High risk, protected, gated or review-required nodes default to accepted.`}
+                    </p>
+                </div>
+            ) : null}
             <fieldset className="flex min-w-0 flex-col gap-1.5">
                 <legend className={clsx(labelClass, "mb-1.5")}>Verify commands</legend>
                 {problems.list ? (
