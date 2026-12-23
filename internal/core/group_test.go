@@ -277,7 +277,7 @@ func TestStageReparentToRootRejectedInsideRelationship(t *testing.T) {
 	}
 }
 
-func TestReparentInvalidatesAncestorHashedLayouts(t *testing.T) {
+func TestReparentKeepsAncestorLayouts(t *testing.T) {
 	idx, _ := groupFixture(t)
 	for _, key := range []string{RootLayoutKey + "~abc", "platform~abc", "platform", "api~abc"} {
 		if err := idx.PutLayout(key, Layout{Positions: []Position{{ID: "x"}}}); err != nil {
@@ -295,10 +295,12 @@ func TestReparentInvalidatesAncestorHashedLayouts(t *testing.T) {
 		l, err := idx.Layout(key)
 		return err == nil && len(l.Positions) > 0
 	}
-	if has(RootLayoutKey+"~abc") || has("platform~abc") || has("api~abc") {
-		t.Fatal("ancestor hashed layouts survived")
+	// The levels the move touched lose their layout; levels above only held the moved node inside
+	// an open group, and the UI keeps what it can of them, so their layouts stay.
+	if has("api~abc") {
+		t.Fatal("changed level's hashed layout survived")
 	}
-	if !has("platform") {
-		t.Fatal("ancestor base layout was dropped")
+	if !has(RootLayoutKey+"~abc") || !has("platform~abc") || !has("platform") {
+		t.Fatal("ancestor layouts were dropped")
 	}
 }

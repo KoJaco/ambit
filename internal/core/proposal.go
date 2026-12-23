@@ -1840,8 +1840,6 @@ func (idx *Index) applyNodeFiles(proposalID string, op operation) error {
 		if node.ParentID != oldParent {
 			idx.invalidateLayoutLocked(oldParent)
 			idx.invalidateLayoutLocked(node.ParentID)
-			idx.invalidateAncestorVariantsLocked(oldParent)
-			idx.invalidateAncestorVariantsLocked(node.ParentID)
 		}
 		if node.RelationshipID != oldRel {
 			if oldRel != "" {
