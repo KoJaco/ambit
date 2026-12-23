@@ -12,6 +12,9 @@ const (
 	KindAllowed       = "allowed"
 	KindViolation     = "violation"
 	KindInformational = "informational"
+	// KindShared is a file outside the node's scope that config shared_paths declares shared:
+	// allowed, and recorded as touched.
+	KindShared = "shared"
 
 	RuleProtected    = "protected"
 	RuleOutsideScope = "outside_scope"
@@ -161,6 +164,10 @@ func judgePath(assignment NodeID, assigned *Node, path string, idx *Index) (File
 	}
 	if inScope && len(protected) == 0 {
 		res.Kind = KindAllowed
+		return res, nil
+	}
+	if !inScope && len(protected) == 0 && idx.isSharedPathLocked(path) {
+		res.Kind = KindShared
 		return res, nil
 	}
 	res.Kind = KindViolation

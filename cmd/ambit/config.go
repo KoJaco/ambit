@@ -7,7 +7,7 @@ import (
 	"github.com/KoJaco/ambit/internal/core"
 )
 
-const configUsage = "usage: ambit config drift-ignore add <glob>\n       ambit config done-policy architect on|off\n       ambit config lint <rule> off|advisory|enforced|reset\n"
+const configUsage = "usage: ambit config drift-ignore add <glob>\n       ambit config shared-path add <glob>\n       ambit config done-policy architect on|off\n       ambit config lint <rule> off|advisory|enforced|reset\n"
 
 // cmdConfig handles `ambit config drift-ignore add <glob>`, which adds a glob to the
 // drift_ignore list in .arch/config.json.
@@ -40,6 +40,24 @@ func cmdConfig(dir string, args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "method_overrides.lint.%s: %s\n", args[1], args[2])
+		return 0
+	}
+	if len(args) == 3 && args[0] == "shared-path" && args[1] == "add" {
+		idx, err := core.Open(dir)
+		if err != nil {
+			fmt.Fprintf(stderr, "ambit config: %v\n", err)
+			return 1
+		}
+		changed, err := idx.AddSharedPath(args[2])
+		if err != nil {
+			fmt.Fprintf(stderr, "ambit config: %v\n", err)
+			return 1
+		}
+		if changed {
+			fmt.Fprintf(stdout, "shared_paths: added %s\n", args[2])
+		} else {
+			fmt.Fprintf(stdout, "shared_paths: %s already present\n", args[2])
+		}
 		return 0
 	}
 	if len(args) != 3 || args[0] != "drift-ignore" || args[1] != "add" {

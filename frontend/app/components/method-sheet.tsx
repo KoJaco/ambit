@@ -475,6 +475,12 @@ export function MethodSheet({
                             <p className="mt-1 text-xs text-muted-foreground">
                                 When on, an architect agent session may set done on a node in review once another actor has approved it and no evidence line failed or is missing. Change it with <code>ambit config done-policy architect on|off</code>.
                             </p>
+                            <p className="mt-3 text-sm">
+                                <span className="font-medium">Shared files:</span> {(policy.shared_paths ?? []).length > 0 ? (policy.shared_paths ?? []).join(", ") : "none"}
+                            </p>
+                            <p className="mt-1 text-xs text-muted-foreground">
+                                Any node may touch these (manifests, lockfiles). Touching one is recorded, never a violation. Add one with <code>ambit config shared-path add &lt;glob&gt;</code>.
+                            </p>
                         </section>
                     ) : null}
 

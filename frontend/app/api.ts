@@ -997,6 +997,8 @@ export type ProposalPolicyInfo = {
     auto_accept: boolean;
     /** done_policy.architect_may_mark_done; read-only here, set with `ambit config done-policy`. */
     architect_may_mark_done?: boolean;
+    /** shared_paths: files any node may touch; set with `ambit config shared-path add`. */
+    shared_paths?: string[];
     stage: string;
     // True only when auto_accept is on and the stage is "build".
     effective: boolean;

@@ -44,6 +44,9 @@ type Index struct {
 	StageID  string
 	// DriftIgnore is the config.json drift_ignore globs, added to DefaultDriftIgnore.
 	DriftIgnore []string
+	// SharedPaths is the config.json shared_paths globs: manifests and lockfiles no node owns that
+	// any node may touch. Touching one is recorded as "shared touched", never a violation.
+	SharedPaths []string
 	// Trunk is the config.json "trunk" branch name used to find a node's commits ("" means
 	// main, then master). RepoVerify is the config.json "repo_verify" command list run at a
 	// merge commit.
@@ -226,6 +229,14 @@ func (idx *Index) readConfig() error {
 			continue
 		}
 		idx.DriftIgnore = append(idx.DriftIgnore, g)
+	}
+	idx.SharedPaths = nil
+	for _, g := range idx.configStringList(obj, "shared_paths") {
+		if !doublestar.ValidatePattern(toSlash(g)) {
+			idx.warn("config.json", fmt.Sprintf("shared_paths: invalid glob %q ignored", g))
+			continue
+		}
+		idx.SharedPaths = append(idx.SharedPaths, g)
 	}
 	idx.Trunk = strings.TrimSpace(idx.configString(obj, "trunk"))
 	idx.RepoVerify = idx.configStringList(obj, "repo_verify")
@@ -563,6 +574,7 @@ func (idx *Index) reload() error {
 	idx.MethodID = next.MethodID
 	idx.StageID = next.StageID
 	idx.DriftIgnore = next.DriftIgnore
+	idx.SharedPaths = next.SharedPaths
 	idx.Trunk = next.Trunk
 	idx.RepoVerify = next.RepoVerify
 	idx.Scope = next.Scope
