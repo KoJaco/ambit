@@ -48,6 +48,7 @@ func apiRoutes(idx *core.Index, h *hub) []route {
 		{"GET /ledger", getLedger(idx)},
 		{"GET /findings", getFindings(idx)},
 		{"GET /inbox", getInbox(idx)},
+		{"POST /ledger/promote", postPromote(idx)},
 		{"POST /ledger/{kind}", postLedger(idx)},
 		{"GET /icons", getIcons},
 		{"GET /proposals", getProposals(idx)},

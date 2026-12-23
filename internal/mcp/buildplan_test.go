@@ -38,7 +38,13 @@ func callTool(t *testing.T, s *sdkmcp.ClientSession, name string, args map[strin
 		t.Fatalf("%s: %v", name, err)
 	}
 	if res.IsError {
-		t.Fatalf("%s: tool error %+v", name, res.Content)
+		msg := ""
+		for _, c := range res.Content {
+			if tc, ok := c.(*sdkmcp.TextContent); ok {
+				msg += tc.Text
+			}
+		}
+		t.Fatalf("%s: tool error %s", name, msg)
 	}
 	raw, _ := json.Marshal(res.StructuredContent)
 	var out map[string]any

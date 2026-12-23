@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/KoJaco/ambit/internal/core"
 )
 
 func TestLedgerHTTPAndDoneGate(t *testing.T) {
@@ -134,5 +136,32 @@ func TestGetInboxFiltersByAssignee(t *testing.T) {
 	}
 	if rec := do(t, Handler(idx), http.MethodGet, "/inbox?assignee=robot"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad assignee: %d", rec.Code)
+	}
+}
+
+func TestPostReportAndPromoteOverHTTP(t *testing.T) {
+	idx, _ := newModel(t)
+	if _, err := idx.Create(core.CreateInput{ID: "svc", Name: "Svc", Type: "service", NodeExtras: core.NodeExtras{Deliverables: []string{"docs/spike.md"}}}); err != nil {
+		t.Fatal(err)
+	}
+	rec := doJSON(t, idx, http.MethodPost, "/ledger/report", map[string]any{"node_id": "svc", "title": "Spike", "text": "# body"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	id := decodeMap(t, rec.Body.String())["id"].(string)
+	if rec := doJSON(t, idx, http.MethodPost, "/ledger/promote", map[string]any{"record_id": id, "path": "README.md"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a path outside the deliverables is refused: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = doJSON(t, idx, http.MethodPost, "/ledger/promote", map[string]any{"record_id": id, "path": "docs/spike.md"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	pr := decodeMap(t, rec.Body.String())
+	if pr["kind"] != "promotion" || pr["actor"] != "human" || pr["ref"] != id {
+		t.Fatalf("%v", pr)
+	}
+	// Observations still cannot be posted over HTTP.
+	if rec := doJSON(t, idx, http.MethodPost, "/ledger/observation", map[string]any{"node_id": "svc", "source": "scope", "state": "pass", "commit": "x"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("observation post: %d", rec.Code)
 	}
 }

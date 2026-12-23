@@ -175,6 +175,12 @@ a commit. `ambit attribution --node ID [--base REF] [--worktree PATH]`, `get_led
 (`unattributed`, never counted) and files changed in shared nodes (`shared_touched`, not violations).
 On trunk itself the merge-base is HEAD: pass a base.
 
+## Origin, reports and promotions (stage 31)
+
+- `origin` on `observation` and `verify_run`: `ambit`, `ci` or `agent`. Set by ambit from how the record arrived, never by the caller over MCP. Readiness lines carry `origin`, `self_reported` (agent) and `corroborated` (an ambit or CI pass of the same node, source, command and commit exists).
+- `report`: `node_id`, `title`, `text` (markdown, up to 64 KB). Postable over HTTP (`POST /ledger/report`) and MCP.
+- `promotion`: `ref` (the report), one path, `artifact` (`sha256:<hex>`). Written by `PromoteReport`: `POST /ledger/promote` `{record_id, path, overwrite?}` for a human, `promote_record` for an architect session.
+
 ## Renames
 
 A `rename` record maps the old id to the new one for records written before it, so a renamed node

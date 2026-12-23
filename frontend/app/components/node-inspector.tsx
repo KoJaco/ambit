@@ -83,8 +83,8 @@ export default function NodeInspector({
     const [reviewOpen, setReviewOpen] = useState(false);
     const [evidenceOpen, setEvidenceOpen] = useState(false);
     // Refetched after a save or an outside change (refreshKey), so a recorded finding appears.
-    const ledger = useNodeLedger(nodeId, refreshKey);
     const [readinessKey, setReadinessKey] = useState(0);
+    const ledger = useNodeLedger(nodeId, refreshKey + readinessKey);
     const readiness = useNodeReadiness(nodeId, refreshKey + readinessKey);
     const [buildOrder, setBuildOrder] = useState<BuildOrder | null>(null);
     const [allNodes, setAllNodes] = useState<DependsOption[] | null>(null);
@@ -450,6 +450,7 @@ export default function NodeInspector({
                                 readiness={readiness.data}
                                 readinessError={readiness.error}
                                 onChanged={() => setReadinessKey((k) => k + 1)}
+                                deliverables={node.deliverables ?? []}
                             />
                         </CollapsibleSection>
                         <section aria-labelledby={`${uid}-settings`} className="flex shrink-0 flex-col gap-2">

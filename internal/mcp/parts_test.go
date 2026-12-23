@@ -51,8 +51,11 @@ func TestAcceptProposalOnlyRegisteredForArchitectRole(t *testing.T) {
 	if !arch["accept_proposal"] {
 		t.Fatal("architect role must register accept_proposal")
 	}
-	if len(arch) != len(def)+1 {
-		t.Fatalf("architect adds only accept_proposal: %d vs %d", len(arch), len(def))
+	if !arch["promote_record"] || def["promote_record"] {
+		t.Fatal("promote_record is the architect's, and only there")
+	}
+	if len(arch) != len(def)+2 {
+		t.Fatalf("architect adds only accept_proposal and promote_record: %d vs %d", len(arch), len(def))
 	}
 	// No tool, in any role, can change the policy, the stage, the scope or accept via the
 	// ordinary path.

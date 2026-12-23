@@ -25,7 +25,7 @@ const (
 )
 
 type recordReviewIn struct {
-	NodeID     string   `json:"node_id" jsonschema:"the node reviewed"`
+	NodeID     string   `json:"node_id,omitempty" jsonschema:"the node reviewed (a node-scoped session defaults to its node)"`
 	Verdict    string   `json:"verdict" jsonschema:"approve, changes or blocker"`
 	Reviewer   string   `json:"reviewer" jsonschema:"who reviewed: a name or agent id"`
 	Commit     string   `json:"commit,omitempty" jsonschema:"the git commit reviewed"`
@@ -33,7 +33,7 @@ type recordReviewIn struct {
 }
 
 type recordFindingIn struct {
-	NodeID   string `json:"node_id" jsonschema:"the node the finding is about"`
+	NodeID   string `json:"node_id,omitempty" jsonschema:"the node the finding is about (a node-scoped session defaults to its node)"`
 	Severity string `json:"severity" jsonschema:"blocker, major or minor"`
 	Text     string `json:"text" jsonschema:"what is wrong and why it matters"`
 	Location string `json:"location,omitempty" jsonschema:"path:line, or a node or edge"`
@@ -67,7 +67,7 @@ type answerDecisionIn struct {
 type recordChangeNoteIn struct {
 	Paths  []string `json:"paths" jsonschema:"repo-relative files changed outside any node scope"`
 	Reason string   `json:"reason" jsonschema:"why the change was needed"`
-	Serves []string `json:"serves" jsonschema:"node ids the change is for"`
+	Serves []string `json:"serves,omitempty" jsonschema:"node ids the change is for (a node-scoped session defaults to its node)"`
 	By     string   `json:"by,omitempty" jsonschema:"who made it"`
 	Commit string   `json:"commit,omitempty" jsonschema:"the commit"`
 }
@@ -112,10 +112,20 @@ func (e *toolEnv) appendOut(r core.LedgerRecord) (*sdkmcp.CallToolResult, ledger
 }
 
 func (e *toolEnv) handleRecordReview(_ context.Context, _ *sdkmcp.CallToolRequest, in recordReviewIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	in.NodeID = node
 	return e.appendOut(core.LedgerRecord{Kind: core.LedgerReview, NodeID: core.NodeID(in.NodeID), Verdict: in.Verdict, By: in.Reviewer, Commit: in.Commit, FindingIDs: in.FindingIDs})
 }
 
 func (e *toolEnv) handleRecordFinding(_ context.Context, _ *sdkmcp.CallToolRequest, in recordFindingIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	in.NodeID = node
 	return e.appendOut(core.LedgerRecord{Kind: core.LedgerFinding, NodeID: core.NodeID(in.NodeID), Severity: in.Severity, Text: in.Text, Location: in.Location, Commit: in.Commit, By: in.By, TextSync: in.TextSync})
 }
 
@@ -126,6 +136,9 @@ func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequ
 	}
 	if rec.Kind != core.LedgerFinding {
 		return nil, ledgerRecordOut{}, fmt.Errorf("%q is a %s record, not a finding", in.FindingID, rec.Kind)
+	}
+	if _, err := e.nodeOr(string(rec.NodeID)); err != nil {
+		return nil, ledgerRecordOut{}, err
 	}
 	assignee := ""
 	sum, err := e.idx.LedgerSummaryFor(rec.NodeID)
@@ -155,6 +168,16 @@ func (e *toolEnv) handleResolveFinding(_ context.Context, _ *sdkmcp.CallToolRequ
 }
 
 func (e *toolEnv) handleRecordDecision(_ context.Context, _ *sdkmcp.CallToolRequest, in recordDecisionIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
+	in.NodeID = node
+	if e.scoped() {
+		if in.Affects, err = e.onlyOwnNode(in.Affects); err != nil {
+			return nil, ledgerRecordOut{}, err
+		}
+	}
 	return e.appendOut(core.LedgerRecord{Kind: core.LedgerDecision, NodeID: core.NodeID(in.NodeID), Question: in.Question, Affects: toIDs(in.Affects), By: in.By})
 }
 
@@ -170,6 +193,10 @@ func (e *toolEnv) handleAnswerDecision(_ context.Context, _ *sdkmcp.CallToolRequ
 }
 
 func (e *toolEnv) handleRecordChangeNote(_ context.Context, _ *sdkmcp.CallToolRequest, in recordChangeNoteIn) (*sdkmcp.CallToolResult, ledgerRecordOut, error) {
+	var err error
+	if in.Serves, err = e.onlyOwnNode(in.Serves); err != nil {
+		return nil, ledgerRecordOut{}, err
+	}
 	serves := toIDs(in.Serves)
 	var node core.NodeID
 	if len(serves) > 0 {

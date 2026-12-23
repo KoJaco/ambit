@@ -205,6 +205,8 @@ func (idx *Index) architectDoneLocked(id NodeID, ev architectEvidence) error {
 		switch {
 		case l.State == "fail" || l.State == "not_runnable":
 			why = append(why, strings.TrimSpace(fmt.Sprintf("%s %s", l.Kind, l.Name))+": "+l.State)
+		case l.SelfReported && !l.Corroborated && l.State == CheckPass && (l.Kind == LineVerify || l.Kind == LineScope || l.Kind == LineDeliverables):
+			why = append(why, strings.TrimSpace(fmt.Sprintf("%s %s", l.Kind, l.Name))+": only an agent's own report; run it with ambit (run_verify, ambit ledger observe) or post it from CI")
 		case l.State == ReadinessMissing && (l.Kind == LineVerify || l.Kind == LineScope || l.Kind == LineEdge):
 			why = append(why, strings.TrimSpace(fmt.Sprintf("%s %s", l.Kind, l.Name))+": no evidence recorded")
 		}

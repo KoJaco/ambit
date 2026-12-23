@@ -81,7 +81,7 @@ func cmdBrief(dir string, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "ambit brief export: %v\n", err)
 			return 1
 		}
-		body := fmt.Sprintf("<!-- %s. Do not edit; the model is the source of truth, so regenerate after changing it. -->\n\n%s", briefMarker, text)
+		body := fmt.Sprintf("<!-- %s. Do not edit; the model is the source of truth, so regenerate after changing it. -->\n\n%s\n%s", briefMarker, text, ambitToolsSection(string(id)))
 		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			fmt.Fprintf(stderr, "ambit brief export: %v\n", err)
 			return 1
@@ -92,4 +92,22 @@ func cmdBrief(dir string, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// ambitToolsSection tells an agent how to reach ambit for its own node: the scoped MCP server
+// to start (or ask the architect to wire up) and which record tools to use.
+func ambitToolsSection(node string) string {
+	return fmt.Sprintf(`## Your ambit tools
+
+If your harness gives you an ambit MCP server confined to this node (`+"`ambit mcp --node %s --actor <your name>`"+`, entry printed by `+"`ambit mcp-config --node %s`"+`), you can read the whole model and write records about this node only. Use:
+
+- record_claim: say what you built (exact paths and commit). It is shown beside what ambit observed.
+- record_observation / run_verify: record a check you ran (run_verify is stronger: ambit runs it and records it).
+- record_finding / resolve_finding: problems you found or fixed.
+- record_report: hand back a document you cannot write as a file (title and markdown body); the architect promotes it to a deliverable path.
+- record_change_note: a file you had to touch outside this node's scope, and why.
+- update_node_status: set in_progress or needs_review. Done is the architect's or a human's to set.
+
+Without that server, report these things to the architect in your final message.
+`, node, node)
 }

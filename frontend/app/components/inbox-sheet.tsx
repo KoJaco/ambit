@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
-import { acceptAll, getFindings, getInbox, postLedger, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
-import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import { acceptAll, getFindings, getInbox, postLedger, promoteReport, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
+import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, FileTextIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
 import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "../inbox";
 import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
@@ -19,6 +19,7 @@ const KIND_ICON: Record<InboxRow["kind"], LucideIcon> = {
     gate: KeyRoundIcon,
     owner: MessageCircleQuestionIcon,
     proposal: GitPullRequestIcon,
+    report: FileTextIcon,
 };
 
 // The human inbox: everything waiting on a person, most blocking first, with the action in place.
@@ -153,7 +154,21 @@ export function InboxSheet({
                     {row.kind === "gate" ? `Gate (${row.gate?.kind}) on ${label}` : null}
                     {row.kind === "sync" ? `Text out of date: ${label}` : null}
                     {row.kind === "proposal" ? row.text : null}
+                    {row.kind === "report" ? `Report from ${row.report?.by || "an agent"} on ${label}` : null}
                 </p>
+                {row.kind === "report" && row.report ? (
+                    <>
+                        <p className="mt-1 break-words text-muted-foreground">{row.report.title}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            {row.report.deliverables.map((d) => (
+                                <button key={d} type="button" className={sheetButtonClass} disabled={busy} aria-label={`Promote ${row.report?.title} to ${d}`} onClick={() => void act(row.key, () => promoteReport(row.key, d))}>
+                                    Promote to {d}
+                                </button>
+                            ))}
+                            {row.report.deliverables.length === 0 ? <span className="text-xs text-muted-foreground">This node declares no deliverable path to promote to.</span> : null}
+                        </div>
+                    </>
+                ) : null}
                 {(row.kind === "finding" || row.kind === "owner") && finding ? (
                     <>
                         <p className="mt-1 break-words text-muted-foreground">{finding.text}</p>

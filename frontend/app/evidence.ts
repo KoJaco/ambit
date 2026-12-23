@@ -1,4 +1,4 @@
-import type { LedgerSummary, Readiness, ReadinessLine, ReadinessState, VerifyState } from "./api";
+import type { LedgerRecord, LedgerSummary, Readiness, ReadinessLine, ReadinessState, VerifyState } from "./api";
 
 // Plain-language evidence state for a node. "Not configured" and "not run" are never shown as
 // a pass: absence of evidence is stated, not hidden.
@@ -71,4 +71,30 @@ export function observedLines(r: Readiness | undefined): ReadinessLine[] {
 // A line can be acknowledged only for staleness: a failure or a missing line stays unmet.
 export function canAcknowledge(l: ReadinessLine): boolean {
     return !!l.stale && !!l.record_id;
+}
+
+// Who wrote a record: "agent-a (implementer)". Empty when it carries neither.
+export function actorLabel(r: Pick<LedgerRecord, "actor" | "role" | "by">): string {
+    const who = r.actor || r.by || "";
+    if (who && r.role) return `${who} (${r.role})`;
+    return who || r.role || "";
+}
+
+// A pass an agent posted itself. It is shown, but counts for the architect only when ambit or CI
+// recorded the same check; the label says which case it is.
+export function selfReportedNote(l: Pick<ReadinessLine, "self_reported" | "corroborated">): string {
+    if (!l.self_reported) return "";
+    return l.corroborated ? "self-reported, confirmed by ambit or CI" : "self-reported, not yet confirmed by ambit or CI";
+}
+
+export type ReportView = { record: LedgerRecord; promotedTo?: string };
+
+// The node's reports, newest first, each with the path it was promoted to (if any).
+export function reportsOf(records: LedgerRecord[]): ReportView[] {
+    const promoted = new Map<string, string>();
+    for (const r of records) if (r.kind === "promotion" && r.ref && r.paths?.[0]) promoted.set(r.ref, r.paths[0]);
+    return records
+        .filter((r) => r.kind === "report")
+        .reverse()
+        .map((record) => ({ record, promotedTo: promoted.get(record.id) }));
 }

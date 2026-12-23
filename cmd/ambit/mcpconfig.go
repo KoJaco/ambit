@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // mcpMode selects how `ambit init` wires up the MCP server config.
@@ -126,4 +128,62 @@ func writeMCPConfigs(dir string, npx bool) []string {
 		lines = append(lines, fmt.Sprintf("mcp: configured ambit in %s", rel))
 	}
 	return lines
+}
+
+// scopedMCPSnippet is the .mcp.json fragment for a subagent confined to one node.
+func scopedMCPSnippet(node, actor string, npx bool) ([]byte, error) {
+	entry := ambitMCPEntry(npx)
+	args := append(entry["args"].([]string), "--node", node)
+	if actor != "" {
+		args = append(args, "--actor", actor)
+	}
+	entry["args"] = args
+	doc := map[string]any{"mcpServers": map[string]any{"ambit-" + node: entry}}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(doc); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+const mcpConfigUsage = "usage: ambit mcp-config --node ID [--actor NAME] [--npx]\n"
+
+// cmdMCPConfig prints the MCP server entry that confines a subagent to one node.
+func cmdMCPConfig(args []string, stdout, stderr io.Writer) int {
+	var node, actor string
+	npx := false
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--node", "--actor":
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "-") {
+				fmt.Fprint(stderr, mcpConfigUsage)
+				return 1
+			}
+			if args[i] == "--node" {
+				node = args[i+1]
+			} else {
+				actor = args[i+1]
+			}
+			i++
+		case "--npx":
+			npx = true
+		default:
+			fmt.Fprint(stderr, mcpConfigUsage)
+			return 1
+		}
+	}
+	if node == "" {
+		fmt.Fprint(stderr, mcpConfigUsage)
+		return 1
+	}
+	out, err := scopedMCPSnippet(node, actor, npx)
+	if err != nil {
+		fmt.Fprintf(stderr, "ambit mcp-config: %v\n", err)
+		return 1
+	}
+	_, _ = stdout.Write(out)
+	return 0
 }

@@ -122,6 +122,8 @@ func main() {
 		os.Exit(cmdAttribution(".", os.Args[2:], os.Stdout, os.Stderr))
 	case "readiness":
 		os.Exit(cmdReadiness(".", os.Args[2:], os.Stdout, os.Stderr))
+	case "mcp-config":
+		os.Exit(cmdMCPConfig(os.Args[2:], os.Stdout, os.Stderr))
 	case "mcp":
 		dir, opts, err := parseMCPArgs(os.Args[2:])
 		if err != nil {
@@ -166,7 +168,7 @@ func main() {
 	}
 }
 
-// parseMCPArgs parses `ambit mcp [dir] [--role architect]`. The default role registers no
+// parseMCPArgs parses `ambit mcp [dir] [--role architect] [--node id] [--actor name]`. The default role registers no
 // accept_proposal tool.
 func parseMCPArgs(args []string) (string, mcp.Options, error) {
 	dir := "."
@@ -188,6 +190,26 @@ func parseMCPArgs(args []string) (string, mcp.Options, error) {
 				return "", opts, fmt.Errorf("unknown role %q (only %q is supported)", role, mcp.RoleArchitect)
 			}
 			opts.Role = role
+		case a == "--node" || a == "--actor" || strings.HasPrefix(a, "--node=") || strings.HasPrefix(a, "--actor="):
+			name := strings.TrimPrefix(strings.SplitN(a, "=", 2)[0], "--")
+			val := ""
+			if strings.Contains(a, "=") {
+				val = strings.SplitN(a, "=", 2)[1]
+			} else {
+				if i+1 >= len(args) {
+					return "", opts, fmt.Errorf("--%s needs a value", name)
+				}
+				i++
+				val = args[i]
+			}
+			if strings.TrimSpace(val) == "" {
+				return "", opts, fmt.Errorf("--%s needs a value", name)
+			}
+			if name == "node" {
+				opts.Node = val
+			} else {
+				opts.Actor = val
+			}
 		case strings.HasPrefix(a, "-"):
 			return "", opts, fmt.Errorf("unknown flag %q", a)
 		case haveDir:
@@ -210,5 +232,5 @@ func parseStartArgs(args []string) (string, error) {
 }
 
 func usage(w *os.File) {
-	fmt.Fprintf(w, "usage: ambit init [dir] [--method id] [--scope whole|partial] [--part name=glob,glob] [--npx] [--no-mcp]\n       ambit method list|show [id]|set <id>|export-skill [--target claude|cursor] [--out path|-] [--force]\n       ambit stage [show|set <id>]\n       ambit brief export [--node id|--all] [--out dir] [--force]\n       ambit ledger post|list ...  (record or list evidence; see ambit ledger)\n       ambit check-model [--strict] [--drift|--no-drift] [--all]\n       ambit check\n       ambit drift [--strict] [--node id] [--worktree path]\n       ambit config drift-ignore add <glob>\n       ambit config done-policy architect on|off\n       ambit hook install  (pre-commit check and the Ambit-Node commit trailer)\n       ambit attribution --node id [--base ref] [--worktree path]\n       ambit readiness --node id [--base ref] [--worktree path] [--json]\n       ambit mcp [dir] [--role architect]\n       ambit start [--addr %s]\n       ambit version\n\nScaffold a .arch model with init (prompts for a workflow method on a terminal; also writes .mcp.json unless --no-mcp). method and stage show or change the workflow method and project stage. brief export writes each node's agent brief to .arch/briefs/<node>.md. check-model lints the model against the method (--strict exits 1 on enforced findings). check reports files outside the assigned scope.\ndrift reports files no node owns, globs matching no files and overlapping ownership (--strict exits 1 on findings; --node limits it to one node; --worktree reads files from a git worktree of this repository).\nmcp serves the MCP tool surface over stdio for coding harnesses (--role architect also registers accept_proposal, which only works when a human has turned on proposal_policy.auto_accept in the build stage).\nstart serves the local HTTP API on a loopback address.\n", httpapi.DefaultAddr)
+	fmt.Fprintf(w, "usage: ambit init [dir] [--method id] [--scope whole|partial] [--part name=glob,glob] [--npx] [--no-mcp]\n       ambit method list|show [id]|set <id>|export-skill [--target claude|cursor] [--out path|-] [--force]\n       ambit stage [show|set <id>]\n       ambit brief export [--node id|--all] [--out dir] [--force]\n       ambit ledger post|list ...  (record or list evidence; see ambit ledger)\n       ambit check-model [--strict] [--drift|--no-drift] [--all]\n       ambit check\n       ambit drift [--strict] [--node id] [--worktree path]\n       ambit config drift-ignore add <glob>\n       ambit config done-policy architect on|off\n       ambit hook install  (pre-commit check and the Ambit-Node commit trailer)\n       ambit attribution --node id [--base ref] [--worktree path]\n       ambit readiness --node id [--base ref] [--worktree path] [--json]\n       ambit mcp [dir] [--role architect] [--node id] [--actor name]\n       ambit mcp-config --node id [--actor name] [--npx]  (print the .mcp.json entry for a subagent confined to one node)\n       ambit start [--addr %s]\n       ambit version\n\nScaffold a .arch model with init (prompts for a workflow method on a terminal; also writes .mcp.json unless --no-mcp). method and stage show or change the workflow method and project stage. brief export writes each node's agent brief to .arch/briefs/<node>.md. check-model lints the model against the method (--strict exits 1 on enforced findings). check reports files outside the assigned scope.\ndrift reports files no node owns, globs matching no files and overlapping ownership (--strict exits 1 on findings; --node limits it to one node; --worktree reads files from a git worktree of this repository).\nmcp serves the MCP tool surface over stdio for coding harnesses (--role architect also registers accept_proposal, which only works when a human has turned on proposal_policy.auto_accept in the build stage).\nstart serves the local HTTP API on a loopback address.\n", httpapi.DefaultAddr)
 }
