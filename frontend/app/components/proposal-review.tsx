@@ -65,7 +65,7 @@ import {
 } from "../proposal-meta";
 import { usePanelPresence } from "../hooks/use-panel-presence";
 import { ReviewOpActions } from "./review-op-actions";
-import { Chip, IconButton, SheetCard, SheetSection } from "./sheet-ui";
+import { Chip, IconButton, SheetSection } from "./sheet-ui";
 
 type DetailSelection = { proposalId: string; index: number };
 
@@ -626,7 +626,7 @@ export function ProposalReview({
                     ) : null}
                     <div
                         ref={listRef}
-                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pb-1"
+                        className="-mx-2 flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-2 pb-1"
                     >
                         {summaries.map((proposal) => {
                             const diff = diffs[proposal.proposal_id];
@@ -656,12 +656,12 @@ export function ProposalReview({
                             const previewing =
                                 previewOn(proposal.proposal_id);
                             return (
-                                <SheetCard
-                                    as="section"
+                                <section
                                     key={proposal.proposal_id}
+                                    className="flex flex-col gap-2"
                                     aria-labelledby={`proposal-title-${proposal.proposal_id}`}
                                 >
-                                    <header className="flex flex-col gap-2 p-3">
+                                    <header className="flex flex-col gap-2 px-1">
                                         <div className="flex items-start justify-between gap-2">
                                             <h3
                                                 id={`proposal-title-${proposal.proposal_id}`}
@@ -880,7 +880,7 @@ export function ProposalReview({
                                     {skipped[proposal.proposal_id]?.length ? (
                                         <p
                                             role="status"
-                                            className="px-3 pb-2 text-xs text-amber-700 dark:text-amber-400"
+                                            className="px-1 text-xs text-amber-700 dark:text-amber-400"
                                         >
                                             Skipped{" "}
                                             {skipped[proposal.proposal_id]
@@ -892,9 +892,8 @@ export function ProposalReview({
                                         </p>
                                     ) : null}
                                     {proposal.unreadable ? null : (
-                                        <div className="px-2 pb-2">
+                                        <div>
                                             <SheetSection
-                                                nested
                                                 id={changesId}
                                                 title={`Changes (${rows.length})`}
                                                 open={listOpen}
@@ -938,7 +937,7 @@ export function ProposalReview({
                                             </SheetSection>
                                         </div>
                                     )}
-                                </SheetCard>
+                                </section>
                             );
                         })}
                     </div>
