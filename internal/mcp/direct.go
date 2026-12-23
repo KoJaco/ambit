@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/KoJaco/ambit/internal/core"
@@ -100,7 +101,15 @@ type updateStatusOut struct {
 }
 
 func (e *toolEnv) handleUpdateNodeStatus(_ context.Context, _ *sdkmcp.CallToolRequest, in updateStatusIn) (*sdkmcp.CallToolResult, updateStatusOut, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, updateStatusOut{}, err
+	}
+	in.NodeID = node
 	st := core.Status(in.Status)
+	if e.scoped() && st == core.StatusDone {
+		return nil, updateStatusOut{}, fmt.Errorf("a node-scoped session cannot mark its node done: set needs_review and ask the architect or a human to accept it")
+	}
 	if err := e.idx.UpdateStatusAs(core.NodeID(in.NodeID), st, core.StatusCaller{Role: e.sessionRole(), Actor: e.sessionActor()}); err != nil {
 		return nil, updateStatusOut{}, err
 	}

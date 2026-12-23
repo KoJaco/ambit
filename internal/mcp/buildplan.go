@@ -27,6 +27,11 @@ func (e *toolEnv) handleCheckDeliverables(_ context.Context, _ *sdkmcp.CallToolR
 }
 
 func (e *toolEnv) handleRunVerify(ctx context.Context, _ *sdkmcp.CallToolRequest, in runVerifyIn) (*sdkmcp.CallToolResult, core.VerifyReport, error) {
+	node, err := e.nodeOr(in.NodeID)
+	if err != nil {
+		return nil, core.VerifyReport{}, err
+	}
+	in.NodeID = node
 	rep, err := core.RunVerify(ctx, e.idx, core.VerifyOptions{Root: e.dir, FilesDir: in.Worktree, NodeID: core.NodeID(in.NodeID), TimeoutS: in.TimeoutS})
 	if err != nil {
 		return nil, core.VerifyReport{}, err
