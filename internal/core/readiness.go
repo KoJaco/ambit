@@ -1,0 +1,336 @@
+package core
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// ReadinessMissing is the state of an evidence line nobody has recorded anything for.
+const ReadinessMissing = "missing"
+
+// Evidence line kinds.
+const (
+	LineScope        = "scope"
+	LineDeliverables = "deliverables"
+	LineDrift        = "drift"
+	LineVerify       = "verify"
+	LineEdge         = "edge"
+	LineReview       = "review"
+	LineFindings     = "findings"
+	LineDecisions    = "decisions"
+	LineTextSync     = "text_sync"
+	LineClaim        = "claim"
+	LineMerge        = "merge"
+)
+
+// ReadinessOptions selects what Readiness reads.
+type ReadinessOptions struct {
+	// Root is where .arch lives and the default checkout.
+	Root string
+	// FilesDir reads another checkout (a git worktree) of the same repository.
+	FilesDir string
+	NodeID   NodeID
+	// Base is the git ref attribution starts from; empty finds the merge-base with trunk.
+	Base string
+}
+
+// ReadinessLine is one piece of evidence about a node: what was last observed, at which
+// commit, whether the code it is about has changed since, and whether a reader accepted that.
+type ReadinessLine struct {
+	Kind string `json:"kind"`
+	// Name tells apart lines of one kind: the verify command, the dependent node.
+	Name string `json:"name,omitempty"`
+	// State is pass, fail, not_configured or not_runnable as recorded, or missing when nothing
+	// was ever recorded. Ambit does not weigh lines against each other.
+	State      string `json:"state"`
+	RecordID   string `json:"record_id,omitempty"`
+	ObservedAt string `json:"observed_at,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Dirty      bool   `json:"dirty,omitempty"`
+	By         string `json:"by,omitempty"`
+	Milestone  string `json:"milestone,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Detail     string `json:"detail,omitempty"`
+	Staleness
+	Acknowledged *Acknowledgement `json:"acknowledged,omitempty"`
+}
+
+// Readiness is what the ledger says about a node right now. It runs nothing and records
+// nothing, and has no overall verdict: read the lines.
+type Readiness struct {
+	NodeID NodeID `json:"node_id"`
+	// Head is the commit of the checkout that was read.
+	Head string `json:"head,omitempty"`
+	// Range is the node's attributed commits (Ambit-Node trailers) on this branch.
+	Range *CommitRange    `json:"attribution_range,omitempty"`
+	Lines []ReadinessLine `json:"lines"`
+	// Unmet lists, as plain sentences, the lines that are missing, failed, not runnable or
+	// stale and not acknowledged. It is a list of facts, not a verdict.
+	Unmet []string `json:"unmet"`
+	// DoneBlockers are the reasons update_node_status done would be refused now.
+	DoneBlockers []string `json:"done_blockers"`
+	// MaySet is the completion policy's advice for finishing the node.
+	MaySet     CompletionAdvice     `json:"may_set"`
+	Milestones []ReadinessMilestone `json:"milestones,omitempty"`
+	Warnings   []string             `json:"warnings"`
+}
+
+// ReadinessMilestone is one milestone of the node with what is attributed to it.
+type ReadinessMilestone struct {
+	ID      string          `json:"id"`
+	Label   string          `json:"label,omitempty"`
+	Status  string          `json:"status,omitempty"`
+	Scope   []string        `json:"scope,omitempty"`
+	Commits []string        `json:"commits"`
+	Lines   []ReadinessLine `json:"lines"`
+}
+
+// recordState is the state of a ledger record read as evidence: an observation's own state, or
+// the mapped result of a schema-1 verify_run or edge_proof.
+func recordState(r LedgerRecord) string {
+	if r.State != "" {
+		return r.State
+	}
+	switch r.Result {
+	case VerifyPassed:
+		return CheckPass
+	case VerifyFailed, VerifyTimeout:
+		return CheckFail
+	case VerifyNotRunnable:
+		return ObsNotRunnable
+	}
+	return CheckNotConfigured
+}
+
+// Readiness reads the evidence for one node. See Readiness (the type).
+func (idx *Index) Readiness(opts ReadinessOptions) (Readiness, error) {
+	rd := Readiness{NodeID: opts.NodeID, Lines: []ReadinessLine{}, Unmet: []string{}, DoneBlockers: []string{}, Warnings: []string{}}
+	root := opts.Root
+	if root == "" {
+		root = idx.Dir
+	}
+	dir, err := checkoutDir(root, opts.FilesDir)
+	if err != nil {
+		return rd, err
+	}
+	// Attribution takes the index lock itself, so it runs first.
+	att, aerr := idx.NodeAttribution(dir, opts.NodeID, opts.Base)
+	if aerr != nil {
+		return rd, aerr
+	}
+	rd.Range = att.Range
+	rd.Warnings = append(rd.Warnings, att.Warnings...)
+	if head, err := revParseHead(dir); err == nil {
+		rd.Head = head
+	}
+	if st := takeStamp(dir); st.Dirty {
+		rd.Warnings = append(rd.Warnings, "the working tree has uncommitted changes")
+	}
+
+	idx.mu.Lock()
+	defer idx.mu.Unlock()
+	n := idx.Nodes[opts.NodeID]
+	if n == nil {
+		return rd, fmt.Errorf("%w: %q", ErrNotFound, opts.NodeID)
+	}
+	all, err := idx.readLedgerLocked("")
+	if err != nil {
+		return rd, err
+	}
+	sum, err := idx.ledgerSummaryLocked(opts.NodeID)
+	if err != nil {
+		return rd, err
+	}
+	acks := acknowledgementsFor(all)
+	scope := EffectiveScope(n)
+
+	// bound turns a record into a line and judges its age against the globs.
+	bound := func(kind, name string, r LedgerRecord, globs []string) ReadinessLine {
+		l := ReadinessLine{Kind: kind, Name: name, State: recordState(r), RecordID: r.ID, ObservedAt: r.At, Commit: r.Commit,
+			Dirty: r.Dirty, By: r.By, Milestone: r.Milestone, Reason: r.Reason}
+		l.Staleness = stalenessOf(dir, r.Commit, r.Dirty, r.DiffHash, globs)
+		var ack *Acknowledgement
+		if a, ok := acks[r.ID]; ok {
+			ack = &a
+			l.Acknowledged = ack
+		}
+		applyAcknowledgement(&l.Staleness, ack, dir, globs)
+		return l
+	}
+	missing := func(kind, name, why string) ReadinessLine {
+		return ReadinessLine{Kind: kind, Name: name, State: ReadinessMissing, Reason: why}
+	}
+	for _, src := range []struct{ kind, source, why string }{
+		{LineScope, ObsScope, "no scope observation recorded (ambit ledger observe --source scope)"},
+		{LineDeliverables, ObsDeliverables, "no deliverables observation recorded (ambit ledger observe --source deliverables)"},
+		{LineDrift, ObsDrift, "no drift observation recorded (ambit ledger observe --source drift)"},
+	} {
+		if r := latestObservation(all, opts.NodeID, src.source); r != nil {
+			rd.Lines = append(rd.Lines, bound(src.kind, "", *r, scope))
+		} else {
+			rd.Lines = append(rd.Lines, missing(src.kind, "", src.why))
+		}
+	}
+
+	// Verify: one line per configured command.
+	if len(n.Verify) == 0 {
+		rd.Lines = append(rd.Lines, ReadinessLine{Kind: LineVerify, State: CheckNotConfigured, Reason: "the node has no verify commands, so nothing proves it works"})
+	}
+	latest := map[string]LedgerRecord{}
+	for _, r := range sum.LatestVerify {
+		latest[r.Command] = r
+	}
+	for _, c := range n.Verify {
+		if r, ok := latest[c]; ok {
+			rd.Lines = append(rd.Lines, bound(LineVerify, c, r, scope))
+		} else {
+			rd.Lines = append(rd.Lines, missing(LineVerify, c, "this command has not been run (run_verify)"))
+		}
+	}
+
+	// Edges: one line per dependent that has verify commands.
+	proofs := map[NodeID]LedgerRecord{}
+	for _, r := range sum.EdgeProofs {
+		proofs[r.From] = r
+	}
+	for _, d := range idx.directDependentsLocked(opts.NodeID) {
+		dn := idx.Nodes[d]
+		if dn == nil || len(dn.Verify) == 0 {
+			continue
+		}
+		if r, ok := proofs[d]; ok {
+			globs := append(append([]string{}, scope...), EffectiveScope(dn)...)
+			rd.Lines = append(rd.Lines, bound(LineEdge, string(d), r, globs))
+		} else {
+			rd.Lines = append(rd.Lines, missing(LineEdge, string(d), fmt.Sprintf("%s depends on this node and its verify commands were not run against it (check_dependents)", d)))
+		}
+	}
+
+	// Review.
+	if r := sum.LatestReview; r != nil {
+		l := bound(LineReview, "", *r, scope)
+		l.State = CheckPass
+		if r.Verdict != VerdictApprove {
+			l.State = CheckFail
+		}
+		l.Detail = r.Verdict
+		l.Reason = firstLine(r.Text)
+		rd.Lines = append(rd.Lines, l)
+	} else if reviewRequiredFor(idx.activeMethodLocked(), n) || n.Risk == RiskHigh {
+		rd.Lines = append(rd.Lines, missing(LineReview, "", "review is required and none was recorded"))
+	}
+
+	// Findings, decisions and text sync are what is open now.
+	blockers := 0
+	for _, f := range sum.OpenFindings {
+		if f.Severity == SeverityBlocker {
+			blockers++
+		}
+	}
+	findings := ReadinessLine{Kind: LineFindings, State: CheckPass, Detail: fmt.Sprintf("%d open, %d of them blockers", len(sum.OpenFindings), blockers)}
+	if blockers > 0 {
+		findings.State, findings.Reason = CheckFail, fmt.Sprintf("%d open blocker finding(s)", blockers)
+	}
+	rd.Lines = append(rd.Lines, findings)
+	decisions := ReadinessLine{Kind: LineDecisions, State: CheckPass, Detail: fmt.Sprintf("%d open", len(sum.OpenDecisions))}
+	if len(sum.OpenDecisions) > 0 {
+		decisions.State, decisions.Reason = CheckFail, fmt.Sprintf("%d unanswered decision(s)", len(sum.OpenDecisions))
+	}
+	rd.Lines = append(rd.Lines, decisions)
+	if len(sum.TextStale) > 0 {
+		rd.Lines = append(rd.Lines, ReadinessLine{Kind: LineTextSync, State: CheckFail, Reason: "the node's spec or contract disagrees with the design (" + strings.Join(sum.TextStale, ", ") + ")"})
+	}
+
+	// The latest claim, with whether what it claims exists, and the latest merge.
+	var claim *LedgerRecord
+	var merge *LedgerRecord
+	for i := range all {
+		r := all[i]
+		if r.NodeID != opts.NodeID {
+			continue
+		}
+		switch r.Kind {
+		case LedgerClaim:
+			claim = &all[i]
+		case LedgerMerge:
+			merge = &all[i]
+		}
+	}
+	if claim != nil {
+		l := bound(LineClaim, "", *claim, scope)
+		l.State, l.Reason = CheckPass, claim.Text
+		var gone []string
+		for _, p := range claim.Paths {
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
+				gone = append(gone, p)
+			}
+		}
+		if len(gone) > 0 {
+			l.State, l.Reason = CheckFail, "claimed paths that do not exist: "+strings.Join(gone, ", ")
+		}
+		rd.Lines = append(rd.Lines, l)
+	}
+	if merge != nil {
+		l := ReadinessLine{Kind: LineMerge, State: CheckPass, RecordID: merge.ID, ObservedAt: merge.At, Commit: merge.Commit, By: merge.By, Detail: merge.Branch}
+		byID := map[string]LedgerRecord{}
+		for _, r := range all {
+			byID[r.ID] = r
+		}
+		if len(merge.ObservationIDs) == 0 {
+			l.State, l.Reason = CheckNotConfigured, "the merge has no repo observations (set repo_verify in .arch/config.json)"
+		}
+		for _, id := range merge.ObservationIDs {
+			if st := recordState(byID[id]); st != CheckPass {
+				l.State, l.Reason = st, fmt.Sprintf("repo observation %s is %s", id, st)
+				break
+			}
+		}
+		rd.Lines = append(rd.Lines, l)
+	}
+
+	for _, l := range rd.Lines {
+		rd.Unmet = append(rd.Unmet, unmetSentences(l)...)
+	}
+	rd.DoneBlockers, err = idx.ledgerBlockersLocked(opts.NodeID)
+	if err != nil {
+		return rd, err
+	}
+	if rd.DoneBlockers == nil {
+		rd.DoneBlockers = []string{}
+	}
+	rd.MaySet = completionAdviceFor(idx.activeMethodLocked(), n)
+	return rd, nil
+}
+
+// unmetSentences says what is wrong with a line, if anything. Acknowledged staleness is not
+// reported; a failure, a missing line or a command that could not run always is.
+func unmetSentences(l ReadinessLine) []string {
+	name := l.Kind
+	if l.Name != "" {
+		name += " " + l.Name
+	}
+	var out []string
+	switch l.State {
+	case ReadinessMissing:
+		out = append(out, fmt.Sprintf("%s: %s", name, l.Reason))
+	case CheckFail:
+		out = append(out, fmt.Sprintf("%s: failed%s", name, because(l.Reason)))
+	case ObsNotRunnable:
+		out = append(out, fmt.Sprintf("%s: could not run%s", name, because(l.Reason)))
+	}
+	if l.Staleness.Stale && l.State != ReadinessMissing {
+		out = append(out, fmt.Sprintf("%s: stale, %s", name, l.Staleness.Reason))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func because(reason string) string {
+	if reason == "" {
+		return ""
+	}
+	return " (" + reason + ")"
+}
