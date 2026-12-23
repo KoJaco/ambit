@@ -62,6 +62,8 @@ func TestCommitsMustResolveAndObservationsRecordDirty(t *testing.T) {
 		t.Fatalf("clean tree: %+v %v", recs, err)
 	}
 	writeFile(t, filepath.Join(dir, "README.md"), "changed\n")
+	rep, _ = RunVerify(contextBG(), idx, VerifyOptions{Root: dir, NodeID: "svc"})
+	rep.Dir = dir
 	recs, err = idx.RecordVerifyRun(rep, "t")
 	if err != nil || !recs[0].Dirty || recs[0].DiffHash == "" {
 		t.Fatalf("dirty tree is recorded, not refused: %+v %v", recs, err)
@@ -230,5 +232,50 @@ func TestRecordWrittenUnderOldIdAfterRenameStillFollows(t *testing.T) {
 	sum, err := idx.LedgerSummaryFor("service")
 	if err != nil || len(sum.OpenFindings) != 1 {
 		t.Fatalf("a late record under the old id follows the rename: %+v %v", sum, err)
+	}
+}
+
+func TestVerifyIsStampedBeforeTheRunAndSaysWhenTheCheckoutChanged(t *testing.T) {
+	idx, dir := planRepo(t)
+	started := strings.TrimSpace(gitCmd(t, dir, "rev-parse", "HEAD"))
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service",
+		Verify:     []string{"git -c user.email=a@b -c user.name=n commit --allow-empty -qm landed-meanwhile"},
+		NodeExtras: NodeExtras{Requires: &Requires{Tools: []string{"git"}}}})
+	// Commit the model so the stamp is clean when the run starts.
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "model")
+	started = strings.TrimSpace(gitCmd(t, dir, "rev-parse", "HEAD"))
+	rep, err := RunVerify(contextBG(), idx, VerifyOptions{Root: dir, NodeID: "svc"})
+	if err != nil || rep.State != CheckPass {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if !rep.ChangedDuringRun || rep.Commit != started {
+		t.Fatalf("the run is stamped with the code it started on, and flags the change: %+v", rep)
+	}
+	recs, err := idx.RecordVerifyRun(rep, "t")
+	if err != nil || recs[0].Commit != started || !recs[0].Dirty || !strings.Contains(recs[0].Reason, "changed while") {
+		t.Fatalf("the record is about the starting commit and says it moved: %+v %v", recs, err)
+	}
+}
+
+func TestDirtyHashCoversUntrackedContentAndGitErrorsAreNotClean(t *testing.T) {
+	_, dir := planRepo(t)
+	if dirty, _ := worktreeState(t.TempDir()); dirty {
+		t.Fatal("a directory that is not a git work tree has no dirty state")
+	}
+	writeFile(t, filepath.Join(dir, "new.txt"), "one")
+	d1, h1 := worktreeState(dir)
+	writeFile(t, filepath.Join(dir, "new.txt"), "two")
+	d2, h2 := worktreeState(dir)
+	if !d1 || !d2 || h1 == "" || h1 == h2 {
+		t.Fatalf("editing an untracked file changes the hash: %v %q / %v %q", d1, h1, d2, h2)
+	}
+	// A repository with no commit yet: staged files are not committed.
+	fresh := t.TempDir()
+	gitInitRepo(t, fresh)
+	writeFile(t, filepath.Join(fresh, "a.txt"), "a")
+	gitCmd(t, fresh, "add", "a.txt")
+	if dirty, _ := worktreeState(fresh); !dirty {
+		t.Fatal("staged files in a repository with no commit are dirty")
 	}
 }

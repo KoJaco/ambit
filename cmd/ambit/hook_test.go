@@ -36,10 +36,20 @@ func TestHookInstallWritesThenRefuses(t *testing.T) {
 		t.Fatalf("mode %v", info.Mode())
 	}
 
-	out := runFail(t, dir, binPath, "hook", "install")
-	if !strings.Contains(out, "refused") {
+	// Running it again is not a failure: the hooks are already what ambit installs.
+	out := run(t, dir, binPath, "hook", "install")
+	if !strings.Contains(out, "already installed") || strings.Contains(out, "refused") {
 		t.Fatalf("output %q", out)
 	}
+	// A hook that differs is refused and left alone.
+	if err := os.WriteFile(path, append(first, []byte("echo extra\n")...), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	edited, _ := os.ReadFile(path)
+	if out := runFail(t, dir, binPath, "hook", "install"); !strings.Contains(out, "refused") {
+		t.Fatalf("output %q", out)
+	}
+	first = edited
 	second, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

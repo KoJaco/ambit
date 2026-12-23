@@ -166,7 +166,7 @@ no list it records one `not_configured` observation.
 
 ## Attribution
 
-`ambit hook install` writes prepare-commit-msg. It adds `Ambit-Node: <id>` from `AMBIT_NODE`, else the
+`ambit hook install` writes prepare-commit-msg (an existing hook identical to ambit's counts as installed; a different one is refused and left alone). It adds `Ambit-Node: <id>` from `AMBIT_NODE`, else the
 checkout's assignment, plus `Ambit-Actor` (`AMBIT_ACTOR`) and `Ambit-Milestone` (`AMBIT_MILESTONE`). An
 existing trailer is never replaced, merge and squash messages are skipped, and the hook never blocks
 a commit. `ambit attribution --node ID [--base REF] [--worktree PATH]`, `get_ledger` (with `node_id`) and

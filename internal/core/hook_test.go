@@ -48,8 +48,17 @@ func TestInstallHook(t *testing.T) {
 		}
 	}
 
+	// An identical hook counts as installed; a changed one is refused and left alone.
+	rep, err := InstallHooks(dir)
+	if err != nil || len(rep.Present) != 2 || len(rep.Written) != 0 {
+		t.Fatalf("second install: %+v %v", rep, err)
+	}
+	if err := os.WriteFile(path, append(b, []byte("echo edited\n")...), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s = string(append(b, []byte("echo edited\n")...))
 	if err := InstallHook(dir); err == nil || !strings.Contains(err.Error(), "refused to overwrite") {
-		t.Fatalf("second install: %v", err)
+		t.Fatalf("install over an edited hook: %v", err)
 	}
 	after, _ := os.ReadFile(path)
 	if string(after) != s {

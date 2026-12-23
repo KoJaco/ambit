@@ -44,7 +44,8 @@ follow-ups on commits and the read cost.
 8. **Merge.** A `merge` record names the merge commit and links `repo` observations from the
    `repo_verify` commands in config.json, run at that commit. With none configured the observation
    is recorded `not_configured`, so a merge never looks verified when nothing ran.
-9. **Read cost.** Parsed record files are cached by path, size and modification time.
+9. **Stamps are taken before the run.** A verify run or repo run records the commit, dirty flag and diff hash of the checkout as it was when it started, and says so when the checkout changed while it ran. `diff_hash` covers the diff and the contents of untracked files; a git failure counts as dirty (`unknown`), never clean. Trailers are matched through rename aliases, and attribution reads the branch with one `git log`.
+10. **Read cost.** Parsed record files are cached by path, size and modification time.
 
 ## Rationale
 - A real multi-agent run found that checks produced no serious findings while fresh-context
@@ -66,10 +67,8 @@ follow-ups on commits and the read cost.
 - [ ] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
 - [ ] MCP write tools for claims and observations for subagents (stage 31).
 - [ ] SSE event for ledger changes; cap or archive old observations.
-- [ ] Stamp observations before the run, not after: capture HEAD, dirty and diff hash before the first command and flag a change by the end (review of stage 28, finding 5).
-- [ ] Match trailers through rename aliases so a renamed node keeps its attributed commits; one `git log --name-only` instead of a `git show` per commit (findings 7 and 11).
-- [ ] Hash untracked file contents in `diff_hash`, treat a failed `git diff` as unknown, resolve node_modules/.bin tools for the fingerprint (findings 8 and 12).
-- [ ] `ambit hook install`: treat an identical existing hook as installed and say what was written (finding 13).
+- [ ] Resolve node_modules/.bin tools when probing versions for the fingerprint (they record `unknown`).
+- [ ] A commit stamped with an old node id between its rename and a node being recreated under that id is attributed to the recreated node: there is no record of when it was recreated.
 - [ ] Record the real identity behind `by` when ambit supports more than one user (ADR 0018).
 
 ## References

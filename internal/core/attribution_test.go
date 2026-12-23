@@ -161,3 +161,59 @@ func TestNodeAttributionRefusesOptionLikeBase(t *testing.T) {
 		}
 	}
 }
+
+func TestAttributionFollowsRenames(t *testing.T) {
+	idx, dir := planRepo(t)
+	gitCmd(t, dir, "branch", "-M", "main")
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc", Type: "service", Scope: []string{"svc/**"}})
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-q", "-m", "model")
+	gitCmd(t, dir, "checkout", "-q", "-b", "work")
+	before := commitFile(t, dir, "svc/a.go", "a", "before rename\n\nAmbit-Node: svc")
+	time.Sleep(1100 * time.Millisecond) // commit times have one-second resolution
+
+	pid, err := idx.Stage(StageInput{Source: OpRenameNode, Ops: []StageOp{{Op: OpRenameNode, NodeID: "svc", NewID: "service"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acceptAllOK(t, idx, pid)
+	time.Sleep(1100 * time.Millisecond)
+	// A checkout that had not seen the rename still stamps the old id.
+	late := commitFile(t, dir, "svc/b.go", "b", "after rename, old id\n\nAmbit-Node: svc")
+
+	att, err := idx.NodeAttribution(dir, "service", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(att.Commits) != 2 || att.Commits[0].Commit != before || att.Commits[1].Commit != late {
+		t.Fatalf("a renamed node keeps its attributed commits, old and late: %+v", att.Commits)
+	}
+	// Once a node exists under the old id again, new trailers for it are not the renamed node's.
+	mustCreate(t, idx, CreateInput{ID: "svc", Name: "Svc again", Type: "service", Scope: []string{"other/**"}})
+	time.Sleep(1100 * time.Millisecond)
+	commitFile(t, dir, "other/c.go", "c", "for the new svc\n\nAmbit-Node: svc")
+	// A commit stamped with the old id before the rename is still the renamed node's; one made
+	// after the id was recreated is the new node's. (A commit stamped with the old id between
+	// the rename and the recreation cannot be told from the new node's once the id exists
+	// again: there is no record of when it was recreated.)
+	att, _ = idx.NodeAttribution(dir, "service", "")
+	if len(att.Commits) == 0 || att.Commits[0].Commit != before {
+		t.Fatalf("the renamed node keeps the commit from before the rename: %+v", att.Commits)
+	}
+	for _, c := range att.Commits {
+		if c.Subject == "for the new svc" {
+			t.Fatalf("a recreated id is a different node: %+v", att.Commits)
+		}
+	}
+	again, _ := idx.NodeAttribution(dir, "svc", "")
+	found := false
+	for _, c := range again.Commits {
+		found = found || c.Subject == "for the new svc"
+		if c.Commit == before {
+			t.Fatalf("the recreated node must not inherit the old node's commits: %+v", again.Commits)
+		}
+	}
+	if !found {
+		t.Fatalf("the recreated node owns its own commit: %+v", again.Commits)
+	}
+}

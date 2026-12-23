@@ -134,13 +134,16 @@ func (idx *Index) ObserveRepo(dir string, node NodeID, commit, by string) ([]Led
 		return []LedgerRecord{out}, err
 	}
 	fp, _ := environmentFingerprint(context.Background(), dir, nil)
+	// The stamp is taken before the commands run: each result is about that code, and one that
+	// ran while the checkout changed says so.
+	start := takeStamp(dir)
 	var out []LedgerRecord
 	for _, c := range cmds {
 		res := runOne(context.Background(), dir, c, verifyTimeout(MaxVerifyTimeoutS), nil)
 		state, why := observationState(res.Status, res.Reason)
 		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsRepo, NodeID: node, By: by, Command: c, State: state, Reason: why, DurationMS: res.DurationMS, Fingerprint: &fp}
 		idx.mu.Lock()
-		idx.stampObservation(&rec, dir)
+		idx.applyReportStamp(&rec, VerifyReport{Dir: dir, Commit: start.Commit, Dirty: start.Dirty, DiffHash: start.DiffHash, ChangedDuringRun: takeStamp(dir) != start})
 		idx.mu.Unlock()
 		saved, err := idx.AppendLedger(rec)
 		if err != nil {

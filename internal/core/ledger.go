@@ -835,7 +835,7 @@ func (idx *Index) RecordVerifyRun(rep VerifyReport, by string) ([]LedgerRecord, 
 	for _, r := range rep.Results {
 		state, why := observationState(r.Status, r.Reason)
 		rec := LedgerRecord{Kind: LedgerObservation, Source: ObsVerify, State: state, Reason: why, NodeID: rep.NodeID, By: by, Command: r.Command, DurationMS: r.DurationMS, Fingerprint: rep.Fingerprint}
-		idx.stampObservation(&rec, rep.Dir)
+		idx.applyReportStamp(&rec, rep)
 		rec, err := idx.appendLedgerLocked(rec)
 		if err != nil {
 			return out, err
@@ -1044,7 +1044,7 @@ func (idx *Index) RecordEdgeProof(dep, dependent NodeID, rep VerifyReport, by st
 	}
 	rec.State, rec.Reason = observationState(status, why)
 	idx.mu.Lock()
-	idx.stampObservation(&rec, rep.Dir)
+	idx.applyReportStamp(&rec, rep)
 	idx.mu.Unlock()
 	out, err := idx.AppendLedger(rec)
 	if err != nil {
@@ -1061,4 +1061,19 @@ func (idx *Index) DoneBlockersFor(id NodeID) ([]string, error) {
 		return nil, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
 	return idx.ledgerBlockersLocked(id)
+}
+
+// applyReportStamp stamps an observation of a verify report with the checkout as it was when
+// the run started, and says so when the checkout changed while it ran. Call it with idx.mu held.
+func (idx *Index) applyReportStamp(rec *LedgerRecord, rep VerifyReport) {
+	idx.applyStamp(rec, rep.Dir, checkoutStamp{Commit: rep.Commit, Dirty: rep.Dirty, DiffHash: rep.DiffHash})
+	if rep.ChangedDuringRun {
+		rec.Dirty = true
+		note := "the checkout changed while the command ran"
+		if rec.Reason == "" {
+			rec.Reason = note
+		} else if !strings.Contains(rec.Reason, note) {
+			rec.Reason += "; " + note
+		}
+	}
 }

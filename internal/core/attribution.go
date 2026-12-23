@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Commit trailers that tie a commit to the model. The prepare-commit-msg hook adds them
@@ -74,38 +76,55 @@ func trunkBase(dir, trunk string) string {
 	return ""
 }
 
-const trailerFormat = "%H%x1f%s%x1f%(trailers:key=" + TrailerNode + ",valueonly,separator=%x2c)%x1f%(trailers:key=" +
-	TrailerActor + ",valueonly,separator=%x2c)%x1f%(trailers:key=" + TrailerMilestone + ",valueonly,separator=%x2c)%x1e"
+const trailerFormat = "%x1e%H%x1f%s%x1f%(trailers:key=" + TrailerNode + ",valueonly,separator=%x2c)%x1f%(trailers:key=" +
+	TrailerActor + ",valueonly,separator=%x2c)%x1f%(trailers:key=" + TrailerMilestone + ",valueonly,separator=%x2c)%x1f%ct"
 
 type logCommit struct {
 	sha, subject string
 	nodes        []string
 	actor, ms    string
+	// at is the commit time in the ledger's time format, to compare with rename times.
+	at    string
+	files []string
 }
 
-// branchLog lists the commits after base, oldest first, with their trailers.
-func branchLog(dir, base string) ([]logCommit, error) {
+// branchLog lists the commits after base, oldest first, with their trailers and, when
+// withFiles is set, the files each changed (one git process for the whole list).
+func branchLog(dir, base string, withFiles bool) ([]logCommit, error) {
 	if base == "" {
 		return nil, nil
 	}
-	out, err := gitOut(dir, "log", "--reverse", "--format="+trailerFormat, base+"..HEAD")
+	args := []string{"-c", "core.quotepath=off", "log", "--reverse", "--format=" + trailerFormat}
+	if withFiles {
+		args = append(args, "--name-only")
+	}
+	args = append(args, base+"..HEAD")
+	out, err := gitOut(dir, args...)
 	if err != nil {
 		return nil, fmt.Errorf("git log: %w", err)
 	}
 	var commits []logCommit
 	for _, rec := range strings.Split(out, "\x1e") {
-		rec = strings.Trim(rec, "\n")
-		if rec == "" {
+		if strings.TrimSpace(rec) == "" {
 			continue
 		}
-		f := strings.Split(rec, "\x1f")
-		if len(f) < 5 {
+		head, rest, _ := strings.Cut(rec, "\n")
+		f := strings.Split(head, "\x1f")
+		if len(f) < 6 {
 			continue
 		}
 		c := logCommit{sha: f[0], subject: f[1], actor: strings.TrimSpace(f[3]), ms: strings.TrimSpace(f[4])}
+		if secs, err := strconv.ParseInt(strings.TrimSpace(f[5]), 10, 64); err == nil {
+			c.at = time.Unix(secs, 0).UTC().Format("2006-01-02T15:04:05.000000Z")
+		}
 		for _, n := range strings.Split(f[2], ",") {
 			if n = strings.TrimSpace(n); n != "" {
 				c.nodes = append(c.nodes, n)
+			}
+		}
+		for _, line := range strings.Split(rest, "\n") {
+			if line = toSlash(strings.TrimSpace(line)); line != "" {
+				c.files = append(c.files, line)
 			}
 		}
 		commits = append(commits, c)
@@ -113,22 +132,31 @@ func branchLog(dir, base string) ([]logCommit, error) {
 	return commits, nil
 }
 
+// namesNode reports whether commit c carries a trailer for node id, directly or through a
+// rename: a trailer naming an old id counts for the renamed node when the commit predates the
+// rename or the old id no longer exists.
+func (c logCommit) namesNode(id NodeID, rn ledgerRenames) bool {
+	for _, n := range c.nodes {
+		if rn.id(NodeID(n), c.at) == id {
+			return true
+		}
+	}
+	return false
+}
+
 // attributedRange is the commit range of the commits naming node id after base, or nil.
-func attributedRange(dir, trunk, base string, id NodeID) (*CommitRange, []logCommit) {
+func attributedRange(dir, trunk, base string, id NodeID, rn ledgerRenames) (*CommitRange, []logCommit) {
 	if base == "" {
 		base = trunkBase(dir, trunk)
 	}
-	all, err := branchLog(dir, base)
+	all, err := branchLog(dir, base, false)
 	if err != nil {
 		return nil, nil
 	}
 	var mine []logCommit
 	for _, c := range all {
-		for _, n := range c.nodes {
-			if n == string(id) {
-				mine = append(mine, c)
-				break
-			}
+		if c.namesNode(id, rn) {
+			mine = append(mine, c)
 		}
 	}
 	if len(mine) == 0 {
@@ -150,6 +178,7 @@ func (idx *Index) NodeAttribution(dir string, id NodeID, base string) (Attributi
 	idx.mu.Lock()
 	n := idx.Nodes[id]
 	trunk := idx.Trunk
+	rn, _ := idx.readRenamesLocked()
 	var scope []string
 	if n != nil {
 		scope = EffectiveScope(n)
@@ -182,11 +211,11 @@ func (idx *Index) NodeAttribution(dir string, id NodeID, base string) (Attributi
 	if head, err := revParseHead(dir); err == nil && head == base {
 		att.Warnings = append(att.Warnings, "HEAD is the merge-base with trunk (you are on trunk, or nothing is committed yet): pass a base to list earlier commits")
 	}
-	all, err := branchLog(dir, base)
+	all, err := branchLog(dir, base, true)
 	if err != nil {
 		return att, err
 	}
-	rng, mine := attributedRange(dir, trunk, base, id)
+	rng, mine := attributedRange(dir, trunk, base, id, rn)
 	att.Range = rng
 	isMine := map[string]bool{}
 	for _, c := range mine {
@@ -195,7 +224,7 @@ func (idx *Index) NodeAttribution(dir string, id NodeID, base string) (Attributi
 	}
 	shared := map[string]bool{}
 	for _, c := range all {
-		files := commitFiles(dir, c.sha)
+		files := c.files
 		if isMine[c.sha] {
 			for _, f := range files {
 				if ok, _ := matchGlobs(scope, f); ok || f == ".arch" || strings.HasPrefix(f, ".arch/") {
@@ -229,18 +258,4 @@ func (idx *Index) NodeAttribution(dir string, id NodeID, base string) (Attributi
 	}
 	sort.Strings(att.SharedTouched)
 	return att, nil
-}
-
-func commitFiles(dir, sha string) []string {
-	out, err := gitOut(dir, "show", "--name-only", "--format=", "-z", sha)
-	if err != nil {
-		return nil
-	}
-	var files []string
-	for _, p := range strings.Split(out, "\x00") {
-		if p = toSlash(strings.TrimSpace(p)); p != "" {
-			files = append(files, p)
-		}
-	}
-	return files
 }

@@ -4,7 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -175,46 +178,117 @@ func resolveCommit(dir, sha string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// checkoutStamp is what a checkout looked like at one moment: the commit, whether it had
+// uncommitted changes, and a short hash identifying those changes.
+type checkoutStamp struct {
+	Commit   string
+	Dirty    bool
+	DiffHash string
+}
+
+// takeStamp reads the stamp of the checkout at dir. A directory that is not a git repository
+// has none. When git cannot say (an error), the tree counts as dirty with hash "unknown", so
+// a failure never reads as a clean tree.
+func takeStamp(dir string) checkoutStamp {
+	var st checkoutStamp
+	if dir == "" {
+		return st
+	}
+	if head, err := revParseHead(dir); err == nil {
+		st.Commit = head
+	}
+	st.Dirty, st.DiffHash = worktreeState(dir)
+	return st
+}
+
 // worktreeState reports whether the checkout at dir has changes that are not committed
-// (ignoring .arch, which ambit itself writes) and a short hash identifying them.
+// (ignoring .arch, which ambit itself writes) and a short hash identifying them: the diff
+// against HEAD plus the names and contents of untracked files. A directory that is not a git
+// work tree is clean; a git failure is dirty with hash "unknown".
 func worktreeState(dir string) (dirty bool, diffHash string) {
-	run := func(args ...string) string {
-		cmd := exec.Command("git", args...)
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command("git", append([]string{"-c", "core.quotepath=off"}, args...)...)
 		cmd.Dir = dir
 		out, err := cmd.Output()
-		if err != nil {
-			return ""
-		}
-		return string(out)
+		return string(out), err
 	}
-	diff := run("diff", "HEAD", "--", ".", ":(exclude).arch")
+	if out, err := run("rev-parse", "--is-inside-work-tree"); err != nil || strings.TrimSpace(out) != "true" {
+		return false, ""
+	}
+	h := sha256.New()
+	dirty = false
+	if _, err := run("rev-parse", "--verify", "--quiet", "HEAD"); err == nil {
+		diff, err := run("diff", "--no-ext-diff", "--no-color", "HEAD", "--", ".", ":(exclude).arch")
+		if err != nil {
+			return true, "unknown"
+		}
+		if diff != "" {
+			dirty = true
+			h.Write([]byte(diff))
+		}
+	} else {
+		// No commit yet: whatever is staged is not committed.
+		staged, err := run("diff", "--no-ext-diff", "--no-color", "--cached", "--", ".", ":(exclude).arch")
+		if err != nil {
+			return true, "unknown"
+		}
+		if staged != "" {
+			dirty = true
+			h.Write([]byte(staged))
+		}
+	}
+	list, err := run("ls-files", "-z", "--others", "--exclude-standard")
+	if err != nil {
+		return true, "unknown"
+	}
 	var untracked []string
-	for _, p := range strings.Split(run("ls-files", "-z", "--others", "--exclude-standard"), "\x00") {
+	for _, p := range strings.Split(list, "\x00") {
 		if p = toSlash(p); p != "" && p != ".arch" && !strings.HasPrefix(p, ".arch/") {
 			untracked = append(untracked, p)
 		}
 	}
-	if diff == "" && len(untracked) == 0 {
+	sort.Strings(untracked)
+	for _, p := range untracked {
+		dirty = true
+		h.Write([]byte("\x00" + p + "\x00"))
+		h.Write(untrackedContent(filepath.Join(dir, filepath.FromSlash(p))))
+	}
+	if !dirty {
 		return false, ""
 	}
-	sort.Strings(untracked)
-	sum := sha256.Sum256([]byte(diff + "\x00" + strings.Join(untracked, "\x00")))
-	return true, hex.EncodeToString(sum[:])[:12]
+	return true, hex.EncodeToString(h.Sum(nil))[:12]
 }
 
-// stampObservation fills the commit, dirty flag and diff hash of an observation made in the
+// untrackedContentCap bounds how much of one untracked file goes into the hash.
+const untrackedContentCap = 1 << 20
+
+func untrackedContent(path string) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return []byte("unreadable")
+	}
+	defer f.Close()
+	buf, _ := io.ReadAll(io.LimitReader(f, untrackedContentCap))
+	return buf
+}
+
+// stampObservation fills the commit, dirty flag and diff hash of an observation made now in the
 // checkout at dir, and the commit range of the node's attributed commits when it has any. A
 // dirty tree is recorded, never refused. Call it with idx.mu held.
 func (idx *Index) stampObservation(r *LedgerRecord, dir string) {
+	idx.applyStamp(r, dir, takeStamp(dir))
+}
+
+// applyStamp writes a stamp taken earlier (before a long run) onto an observation. Call it
+// with idx.mu held.
+func (idx *Index) applyStamp(r *LedgerRecord, dir string, st checkoutStamp) {
 	if dir == "" {
 		return
 	}
-	if head, err := revParseHead(dir); err == nil {
-		r.Commit = head
-	}
-	r.Dirty, r.DiffHash = worktreeState(dir)
+	r.Commit, r.Dirty, r.DiffHash = st.Commit, st.Dirty, st.DiffHash
 	if r.NodeID != "" {
-		if rng, _ := attributedRange(dir, idx.Trunk, "", r.NodeID); rng != nil {
+		rn, _ := idx.readRenamesLocked()
+		if rng, _ := attributedRange(dir, idx.Trunk, "", r.NodeID, rn); rng != nil {
 			r.CommitRange = rng
 		}
 	}

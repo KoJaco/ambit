@@ -75,6 +75,14 @@ type VerifyReport struct {
 	Warnings    []string `json:"warnings"`
 	// Fingerprint is the environment the commands ran in.
 	Fingerprint *Fingerprint `json:"fingerprint,omitempty"`
+	// Commit, Dirty and DiffHash describe the checkout when the run started: the evidence is
+	// about that code, whatever happens to the tree while the commands run.
+	Commit   string `json:"commit,omitempty"`
+	Dirty    bool   `json:"dirty,omitempty"`
+	DiffHash string `json:"diff_hash,omitempty"`
+	// ChangedDuringRun is set when the checkout was not the same when the run ended (a commit
+	// or an edit landed meanwhile), so the result may not be about the stamped code.
+	ChangedDuringRun bool `json:"changed_during_run,omitempty"`
 }
 
 // RunVerify runs the verify commands of a node, taken only from the model on disk (never
@@ -108,6 +116,8 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 		// Nothing runs, so there is nothing to probe: no tool is executed for its version.
 		req = nil
 	}
+	start := takeStamp(dir)
+	rep.Commit, rep.Dirty, rep.DiffHash = start.Commit, start.Dirty, start.DiffHash
 	fp, lacking := environmentFingerprint(ctx, dir, req)
 	rep.Fingerprint = &fp
 	var requiredEnv []string
@@ -150,6 +160,10 @@ func RunVerify(ctx context.Context, idx *Index, opts VerifyOptions) (VerifyRepor
 		rep.State = CheckPass
 	}
 	rep.Pass = rep.State == CheckPass
+	if len(cmds) > 0 && takeStamp(dir) != start {
+		rep.ChangedDuringRun = true
+		rep.Warnings = append(rep.Warnings, "the checkout changed while the commands ran (a commit or an edit landed): the result is stamped with the code as it was when the run started and may not be about the code now")
+	}
 	return rep, nil
 }
 

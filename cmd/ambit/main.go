@@ -97,7 +97,14 @@ func main() {
 			usage(os.Stderr)
 			os.Exit(1)
 		}
-		if err := core.InstallHook("."); err != nil {
+		rep, err := core.InstallHooks(".")
+		for _, p := range rep.Written {
+			fmt.Printf("installed %s\n", p)
+		}
+		for _, p := range rep.Present {
+			fmt.Printf("already installed %s\n", p)
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "ambit hook install: %v\n", err)
 			os.Exit(1)
 		}
