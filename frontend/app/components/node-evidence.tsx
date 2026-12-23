@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getLedger, getReadiness, postLedger, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
-import { LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
+import { getLedger, getReadiness, postLedger, promoteReport, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
+import { LINE_STATE_LABEL, VERIFY_LABEL, actorLabel, canAcknowledge, reportsOf, selfReportedNote, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
 import { sheetButtonClass } from "./method-sheet";
 
 // Hook: the node's ledger summary and records, refetched when `version` changes.
@@ -86,7 +86,9 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
             <span className="font-medium">{lineTitle(line)}</span>:{" "}
             <span className={lineStateClass(line.state, line.stale)}>{LINE_STATE_LABEL[line.state]}</span>
             {line.stale ? <span className="ml-1 rounded-full border border-destructive px-1.5 text-destructive">stale</span> : null}
+            {line.self_reported ? <span className="ml-1 rounded-full border border-border px-1.5 text-muted-foreground">self-reported</span> : null}
             {note ? <span className="block text-muted-foreground">{note}</span> : null}
+            {line.self_reported ? <span className="block text-muted-foreground">{selfReportedNote(line)}</span> : null}
             {line.reason ? <span className="block text-muted-foreground">{line.reason}</span> : null}
             <span role="status" className="block text-muted-foreground">{done ? "Acknowledged. The warning stays hidden until the code in scope changes again." : ""}</span>
             {canAcknowledge(line) ? (
@@ -123,6 +125,59 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
     );
 }
 
+// One report an agent handed back: its markdown body (as text, not rendered HTML) and, until it
+// is promoted, a path field prefilled from the node's first deliverable.
+function ReportRow({ nodeId, report, promotedTo, deliverables, onPromoted }: { nodeId: string; report: LedgerRecord; promotedTo?: string; deliverables: string[]; onPromoted: () => void }) {
+    const [path, setPath] = useState(deliverables[0] ?? "");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    async function promote(e: FormEvent, overwrite = false) {
+        e.preventDefault();
+        if (!path.trim()) return;
+        setBusy(true);
+        setErr("");
+        try {
+            await promoteReport(report.id, path.trim(), overwrite);
+            onPromoted();
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : "could not promote");
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <li className="text-xs" data-node={nodeId}>
+            <details>
+                <summary className="cursor-pointer break-words">
+                    <span className="font-medium">{report.title}</span>
+                    <span className="text-muted-foreground"> · {actorLabel(report) || "unknown"} · {promotedTo ? `promoted to ${promotedTo}` : "not promoted"}</span>
+                </summary>
+                <pre className="mt-1 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-border bg-card p-2">{report.text}</pre>
+            </details>
+            {promotedTo ? null : (
+                <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => void promote(e)}>
+                    <label className="text-muted-foreground">
+                        Write it to
+                        <input list={`deliv-${report.id}`} className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1" value={path} onChange={(e) => setPath(e.target.value)} required />
+                    </label>
+                    <datalist id={`deliv-${report.id}`}>
+                        {deliverables.map((d) => (
+                            <option key={d} value={d} />
+                        ))}
+                    </datalist>
+                    <span className="flex gap-2">
+                        <button type="submit" className={sheetButtonClass} disabled={busy || !path.trim()}>Promote</button>
+                        {err.includes("already exists") ? (
+                            <button type="button" className={sheetButtonClass} disabled={busy} onClick={(e) => void promote(e, true)}>Overwrite</button>
+                        ) : null}
+                    </span>
+                    {err ? <span role="alert" className="text-destructive">{err}</span> : null}
+                </form>
+            )}
+        </li>
+    );
+}
+
 // What the ledger says about a node: review, verify state per command, open findings and decisions,
 // then the record timeline. Read-only; acting on items happens in the Inbox.
 export function NodeEvidence({
@@ -132,6 +187,7 @@ export function NodeEvidence({
     readiness,
     readinessError,
     onChanged,
+    deliverables = [],
 }: {
     summary?: LedgerSummary;
     records: LedgerRecord[];
@@ -139,6 +195,8 @@ export function NodeEvidence({
     readiness?: Readiness | null;
     readinessError?: string;
     onChanged?: () => void;
+    /** The node's declared deliverable paths, offered when promoting a report. */
+    deliverables?: string[];
 }) {
     if (error) return <p role="alert" className="text-xs text-destructive">{error}</p>;
     if (!summary) return <p className="text-xs text-muted-foreground">Loading evidence</p>;
@@ -195,6 +253,13 @@ export function NodeEvidence({
                     </p>
                 </>
             ) : null}
+            {reportsOf(records).length > 0 ? (
+                <ul aria-label="Reports" className="flex flex-col gap-2">
+                    {reportsOf(records).map((v) => (
+                        <ReportRow key={v.record.id} nodeId={summary.node_id} report={v.record} promotedTo={v.promotedTo} deliverables={deliverables} onPromoted={() => onChanged?.()} />
+                    ))}
+                </ul>
+            ) : null}
             {records.length > 0 ? (
                 <details className="text-xs">
                     <summary className="cursor-pointer text-muted-foreground">{records.length} record{records.length === 1 ? "" : "s"}</summary>
@@ -206,7 +271,8 @@ export function NodeEvidence({
                                 {r.verdict ? ` ${r.verdict}` : ""}
                                 {r.result ? ` ${r.result}` : ""}
                                 {r.status ? ` ${r.status}` : ""}
-                                {r.by ? ` (${r.by})` : ""}
+                                {actorLabel(r) ? ` (${actorLabel(r)})` : ""}
+                                {r.origin ? ` [${r.origin}]` : ""}
                             </li>
                         ))}
                     </ol>

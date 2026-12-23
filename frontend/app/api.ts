@@ -1087,7 +1087,9 @@ export type LedgerKind =
     | "merge"
     | "amendment"
     | "acknowledge"
-    | "rename";
+    | "rename"
+    | "report"
+    | "promotion";
 export type FindingSeverity = "blocker" | "major" | "minor";
 
 export type LedgerRecord = {
@@ -1128,6 +1130,11 @@ export type LedgerRecord = {
     state?: string;
     observation_ids?: string[];
     branch?: string;
+    /** observation: where it came from (ambit, ci or agent). */
+    origin?: string;
+    /** report: its title; the markdown body is `text`. */
+    title?: string;
+    paths?: string[];
 };
 
 export type LedgerFinding = LedgerRecord & { current: string };
@@ -1176,6 +1183,10 @@ export type ReadinessLine = {
     stale?: boolean;
     stale_reason?: string;
     acknowledged?: { id: string; by?: string; reason: string; commit?: string };
+    origin?: string;
+    /** An agent posted this itself; it counts for the architect only when ambit or CI agrees. */
+    self_reported?: boolean;
+    corroborated?: boolean;
 };
 export type Readiness = {
     node_id: string;
@@ -1211,7 +1222,7 @@ export function getFindings(
 }
 
 // One thing waiting on a person or an agent, from GET /inbox (and the list_inbox tool).
-export type InboxRowKind = "decision" | "owner" | "finding" | "sync" | "review" | "gate" | "proposal";
+export type InboxRowKind = "decision" | "owner" | "finding" | "sync" | "review" | "gate" | "proposal" | "report";
 export type InboxRow = {
     kind: InboxRowKind;
     key: string;
@@ -1230,6 +1241,7 @@ export type InboxRow = {
     record_ids?: string[];
     gate?: GateState;
     proposal?: ProposalSummary;
+    report?: { title: string; by?: string; deliverables: string[] };
     node_ids?: string[];
 };
 
@@ -1277,6 +1289,15 @@ export function postLedger(rec: LedgerPost): Promise<LedgerRecord> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
+    });
+}
+
+/** A human writes a report's body to one of its node's deliverable paths. */
+export function promoteReport(recordId: string, path: string, overwrite = false): Promise<LedgerRecord> {
+    return send<LedgerRecord>("/ledger/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record_id: recordId, path, overwrite }),
     });
 }
 

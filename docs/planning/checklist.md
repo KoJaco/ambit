@@ -229,3 +229,9 @@ requires an ADR or a spec change, not a quiet task.
 - [x] **30.3** Server inbox: core, `GET /inbox`, `list_inbox`.
 - [x] **30.4** Session actor and role, `done_policy`, `UpdateStatusAs`, `ambit config done-policy`.
 - [x] **30.5** UI: server inbox, owner and proposal rows, node search, ids, `releases_on` control, badges.
+
+## Stage 31: scoped sessions, agent evidence, reports
+- [x] **31.1** `origin` on observations; `report` and `promotion` kinds; `PromoteReport`; self-reported evidence needs corroboration for architect done.
+- [x] **31.2** `ambit mcp --node`, scoped tool set and node guards; `record_claim`, `record_observation`, `record_report`, `promote_record`.
+- [x] **31.3** `ambit mcp-config`, brief export tools section, `POST /ledger/promote`, inbox `report` row.
+- [x] **31.4** UI: self-reported badge, Reports with Promote, inbox report row.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { LedgerSummary } from "./api";
-import { LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "./evidence";
+import type { LedgerRecord, LedgerSummary } from "./api";
+import { actorLabel, reportsOf, selfReportedNote, LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "./evidence";
 
 const base: LedgerSummary = { node_id: "n", open_findings: [], open_decisions: [], approved: false, latest_verify: [], verify_state: "not_configured", overrides: 0 };
 
@@ -43,5 +43,29 @@ describe("readiness lines", () => {
         const r = { node_id: "n", lines: [{ kind: "scope", state: "pass" as const }, { kind: "findings", state: "pass" as const }, { kind: "decisions", state: "pass" as const }, { kind: "text_sync", state: "fail" as const }], unmet: [], done_blockers: [], warnings: [], may_set: { agent_may_complete: true, review_required: false, finish_status: "done" } };
         expect(observedLines(r).map((l) => l.kind)).toEqual(["scope"]);
         expect(observedLines(undefined)).toEqual([]);
+    });
+});
+
+describe("stage 31 labels", () => {
+    it("names the actor and role", () => {
+        expect(actorLabel({ actor: "agent-a", role: "implementer" })).toBe("agent-a (implementer)");
+        expect(actorLabel({ by: "ui" })).toBe("ui");
+        expect(actorLabel({})).toBe("");
+    });
+    it("labels self-reported evidence and whether ambit or CI agrees", () => {
+        expect(selfReportedNote({})).toBe("");
+        expect(selfReportedNote({ self_reported: true })).toMatch(/not yet confirmed/);
+        expect(selfReportedNote({ self_reported: true, corroborated: true })).toMatch(/confirmed by ambit or CI/);
+    });
+    it("pairs reports with their promotion, newest first", () => {
+        const recs = [
+            { id: "r1", kind: "report", at: "1", title: "A" },
+            { id: "r2", kind: "report", at: "2", title: "B" },
+            { id: "p1", kind: "promotion", at: "3", ref: "r1", paths: ["docs/a.md"] },
+        ] as LedgerRecord[];
+        const out = reportsOf(recs);
+        expect(out.map((v) => v.record.id)).toEqual(["r2", "r1"]);
+        expect(out[1].promotedTo).toBe("docs/a.md");
+        expect(out[0].promotedTo).toBeUndefined();
     });
 });

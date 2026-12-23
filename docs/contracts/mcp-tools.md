@@ -627,6 +627,21 @@ holds a blocker, an unanswered decision, a missing approve review (review-requir
 or missing passing verify evidence; the error lists the record ids. `run_verify` and
 `check_dependents` append `verify_run` records.
 
+#### Scoped sessions and evidence tools (stage 31)
+
+`ambit mcp --node ID [--actor NAME]` (or `AMBIT_NODE`) confines a session to one node. It keeps
+every read tool and registers only `record_claim`, `record_observation`, `record_report`,
+`record_review`, `record_finding`, `resolve_finding`, `record_decision`, `record_change_note`,
+`run_verify` and `update_node_status` (never `done`); each refuses another node's id, a finding on
+another node, and `serves`/`affects` naming another node, and a node id left out defaults to the
+session's node. Authoring, `set_constraints`, `set_part`, `check_dependents`, `accept_proposal`
+and `promote_record` are not registered. The scope is a label, not authentication (ADR 0021).
+
+- `record_claim(node_id?, text, paths?, commit?, milestone?)`: a self-report ambit checks against the checkout.
+- `record_observation(node_id?, source, state, command?, reason?, commit, artifact?, milestone?)`: stamped `origin: agent`; shown as self-reported and counted by the architect done policy only when an ambit or CI observation agrees. `edge` is refused.
+- `record_report(node_id?, title, text, milestone?)`: a markdown body up to 64 KB for the node.
+- `promote_record(record_id, path)`: `--role architect`, unscoped only. Writes the report to a deliverable path of its node and appends a `promotion` record.
+
 #### `list_inbox(assignee?, node_id?)`
 
 Direct, read-only. What is waiting on someone, most blocking first: `{rows: [{kind, key, node_id,
