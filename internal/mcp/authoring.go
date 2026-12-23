@@ -17,10 +17,12 @@ type proposalMetaIn struct {
 	Supersedes string `json:"supersedes,omitempty"`
 	// DependsOnProposal is a pending proposal this one is validated against.
 	DependsOnProposal string `json:"depends_on_proposal,omitempty"`
+	// CausedBy is the decision or finding record this change answers; accepting links them.
+	CausedBy string `json:"caused_by,omitempty"`
 }
 
 func (m proposalMetaIn) apply(in core.StageInput) core.StageInput {
-	in.ChangeSet, in.Supersedes, in.DependsOnProposal = m.ChangeSet, m.Supersedes, m.DependsOnProposal
+	in.ChangeSet, in.Supersedes, in.DependsOnProposal, in.CausedBy = m.ChangeSet, m.Supersedes, m.DependsOnProposal, m.CausedBy
 	return in
 }
 

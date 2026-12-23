@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { getLedger, getReadiness, postLedger, promoteReport, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
-import { LINE_STATE_LABEL, VERIFY_LABEL, actorLabel, canAcknowledge, reportsOf, selfReportedNote, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
+import { getLedger, getReadiness, postLedger, promoteReport, type RequestView, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
+import { LINE_STATE_LABEL, VERIFY_LABEL, actorLabel, canAcknowledge, contractNote, reportsOf, requestIsClosed, requestsOf, selfReportedNote, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
 import { sheetButtonClass } from "./method-sheet";
 
 // Hook: the node's ledger summary and records, refetched when `version` changes.
@@ -86,6 +86,7 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
             <span className="font-medium">{lineTitle(line)}</span>:{" "}
             <span className={lineStateClass(line.state, line.stale)}>{LINE_STATE_LABEL[line.state]}</span>
             {line.stale ? <span className="ml-1 rounded-full border border-destructive px-1.5 text-destructive">stale</span> : null}
+            {line.kind === "contract" ? <span className="block text-muted-foreground">{contractNote(line)}</span> : null}
             {line.self_reported ? <span className="ml-1 rounded-full border border-border px-1.5 text-muted-foreground">self-reported</span> : null}
             {note ? <span className="block text-muted-foreground">{note}</span> : null}
             {line.self_reported ? <span className="block text-muted-foreground">{selfReportedNote(line)}</span> : null}
@@ -178,6 +179,56 @@ function ReportRow({ nodeId, report, promotedTo, deliverables, onPromoted }: { n
     );
 }
 
+// One change request another node filed against this node, with the actions its state allows.
+// Accepting and declining are the architect's or a human's; this panel is the human's.
+function RequestRow({ req, onChanged }: { req: RequestView; onChanged: () => void }) {
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const [declining, setDeclining] = useState(false);
+    const [reason, setReason] = useState("");
+    async function act(status: "accepted" | "declined" | "done", why?: string) {
+        setBusy(true);
+        setErr("");
+        try {
+            await postLedger({ kind: "request_status", ref: req.id, status, reason: why, by: "ui" });
+            setDeclining(false);
+            setReason("");
+            onChanged();
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : "could not update the request");
+        } finally {
+            setBusy(false);
+        }
+    }
+    const closed = requestIsClosed(req);
+    return (
+        <li className="break-words text-xs">
+            <span className="font-medium">From {req.from}</span> <span className="text-muted-foreground">[{req.status}{req.blocks_source ? ", they are waiting" : ""}]</span>: {req.text}
+            {req.paths && req.paths.length > 0 ? <span className="block text-muted-foreground">{req.paths.join(", ")}</span> : null}
+            {req.reason ? <span className="block text-muted-foreground">{req.reason}</span> : null}
+            {closed ? null : (
+                <span className="mt-1 flex flex-wrap gap-2">
+                    {req.status === "open" ? (
+                        <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => void act("accepted")}>Accept</button>
+                    ) : null}
+                    <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => void act("done")}>Mark done</button>
+                    <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => setDeclining((d) => !d)}>Decline</button>
+                </span>
+            )}
+            {declining ? (
+                <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void act("declined", reason.trim()); }}>
+                    <label className="text-muted-foreground">
+                        Why decline?
+                        <input className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+                    </label>
+                    <button type="submit" className={sheetButtonClass} disabled={busy || !reason.trim()}>Decline request</button>
+                </form>
+            ) : null}
+            {err ? <span role="alert" className="block text-destructive">{err}</span> : null}
+        </li>
+    );
+}
+
 // What the ledger says about a node: review, verify state per command, open findings and decisions,
 // then the record timeline. Read-only; acting on items happens in the Inbox.
 export function NodeEvidence({
@@ -252,6 +303,13 @@ export function NodeEvidence({
                         Finish status for an agent: {readiness.may_set.finish_status || "none (report to the architect)"}. This lists evidence; it does not approve the node.
                     </p>
                 </>
+            ) : null}
+            {requestsOf(records).length > 0 ? (
+                <ul aria-label="Change requests" className="flex flex-col gap-2">
+                    {requestsOf(records).map((v) => (
+                        <RequestRow key={v.id} req={v} onChanged={() => onChanged?.()} />
+                    ))}
+                </ul>
             ) : null}
             {reportsOf(records).length > 0 ? (
                 <ul aria-label="Reports" className="flex flex-col gap-2">

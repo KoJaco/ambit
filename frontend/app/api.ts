@@ -570,6 +570,8 @@ export type ProposalSummary = {
     // Groups related proposals (set by the staging agent); not yet used for grouping in the UI.
     change_set?: string;
     depends_on_proposal?: string;
+    /** The decision or finding record this change answers. */
+    caused_by?: string;
     unreadable: boolean;
     error?: string;
     operations?: OpSummary[];
@@ -647,6 +649,7 @@ export type ProposalDiff = {
     summary?: string;
     change_set?: string;
     depends_on_proposal?: string;
+    caused_by?: string;
     operations: OpDiff[];
 };
 
@@ -1091,7 +1094,10 @@ export type LedgerKind =
     | "acknowledge"
     | "rename"
     | "report"
-    | "promotion";
+    | "promotion"
+    | "change_request"
+    | "request_status"
+    | "contract_confirm";
 export type FindingSeverity = "blocker" | "major" | "minor";
 
 export type LedgerRecord = {
@@ -1137,6 +1143,8 @@ export type LedgerRecord = {
     /** report: its title; the markdown body is `text`. */
     title?: string;
     paths?: string[];
+    /** change_request: the asking node (from) and the node asked (to). */
+    blocks_source?: boolean;
 };
 
 export type LedgerFinding = LedgerRecord & { current: string };
@@ -1224,7 +1232,21 @@ export function getFindings(
 }
 
 // One thing waiting on a person or an agent, from GET /inbox (and the list_inbox tool).
-export type InboxRowKind = "decision" | "owner" | "finding" | "sync" | "review" | "gate" | "proposal" | "report";
+export type RequestStatus = "open" | "accepted" | "declined" | "done";
+export type RequestView = {
+    id: string;
+    from: string;
+    to: string;
+    text: string;
+    paths?: string[];
+    blocks_source?: boolean;
+    at: string;
+    actor?: string;
+    status: RequestStatus;
+    reason?: string;
+    commit?: string;
+};
+export type InboxRowKind = "decision" | "owner" | "finding" | "sync" | "review" | "gate" | "proposal" | "report" | "request";
 export type InboxRow = {
     kind: InboxRowKind;
     key: string;
@@ -1244,6 +1266,7 @@ export type InboxRow = {
     gate?: GateState;
     proposal?: ProposalSummary;
     report?: { title: string; by?: string; deliverables: string[] };
+    request?: RequestView;
     node_ids?: string[];
 };
 
@@ -1266,6 +1289,7 @@ export type LedgerPost =
       }
     | { kind: "decision_answer"; ref: string; answer: string; by?: string }
     | { kind: "acknowledge"; ref: string; reason: string; by?: string }
+    | { kind: "request_status"; ref: string; status: "accepted" | "declined" | "done"; reason?: string; commit?: string; by?: string }
     | {
           kind: "finding";
           node_id: string;

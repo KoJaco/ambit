@@ -181,6 +181,14 @@ On trunk itself the merge-base is HEAD: pass a base.
 - `report`: `node_id`, `title`, `text` (markdown, up to 64 KB). Postable over HTTP (`POST /ledger/report`) and MCP.
 - `promotion`: `ref` (the report), one path, `artifact` (`sha256:<hex>`). Written by `PromoteReport`: `POST /ledger/promote` `{record_id, path, overwrite?}` for a human, `promote_record` for an architect session.
 
+## Requests, contract confirms (stage 32)
+
+- `change_request`: `from`, `to` (nodes), `text`, `paths?`, `blocks_source?`. Stored under `to`.
+- `request_status`: `ref`, `status` (`accepted`, `declined`, `done`), `reason` (required to decline), `commit?`. Open, then accepted or declined, then done; declined and done are final.
+- `contract_confirm`: `node_id`, `commit`; `artifact` is the contract fingerprint, stamped by ambit.
+- `POST /ledger/{change_request|request_status|contract_confirm}`; `ambit ledger post --kind ...`.
+- Config `shared_paths`: globs any node may touch without a violation (`ambit config shared-path add`).
+
 ## Renames
 
 A `rename` record maps the old id to the new one for records written before it, so a renamed node

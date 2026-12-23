@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { acceptAll, getFindings, getInbox, postLedger, promoteReport, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
-import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, FileTextIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
+import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, FileTextIcon, HandHelpingIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
 import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "../inbox";
 import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
@@ -20,6 +20,7 @@ const KIND_ICON: Record<InboxRow["kind"], LucideIcon> = {
     owner: MessageCircleQuestionIcon,
     proposal: GitPullRequestIcon,
     report: FileTextIcon,
+    request: HandHelpingIcon,
 };
 
 // The human inbox: everything waiting on a person, most blocking first, with the action in place.
@@ -154,8 +155,21 @@ export function InboxSheet({
                     {row.kind === "gate" ? `Gate (${row.gate?.kind}) on ${label}` : null}
                     {row.kind === "sync" ? `Text out of date: ${label}` : null}
                     {row.kind === "proposal" ? row.text : null}
+                    {row.kind === "request" ? `Change request: ${row.request?.from} asks ${label}` : null}
                     {row.kind === "report" ? `Report from ${row.report?.by || "an agent"} on ${label}` : null}
                 </p>
+                {row.kind === "request" && row.request ? (
+                    <>
+                        <p className="mt-1 break-words text-muted-foreground">{row.request.text}</p>
+                        {row.request.paths && row.request.paths.length > 0 ? <p className="text-xs text-muted-foreground">{row.request.paths.join(", ")}</p> : null}
+                        {row.request.blocks_source ? <p className="text-xs text-muted-foreground">{row.request.from} is waiting on this.</p> : null}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <IconButton icon={CheckIcon} tone="success" tooltip="Accept" label={`Accept change request from ${row.request.from}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "accepted", by: "ui" }))} />
+                            <input aria-label={`Reason for declining the request from ${row.request.from}`} className={inputClass} value={draft} placeholder="Reason to decline" onChange={(e) => setDraft(e.target.value)} />
+                            <IconButton icon={XIcon} tone="danger" tooltip="Decline" label={`Decline change request from ${row.request.from}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "declined", reason: draft.trim(), by: "ui" }))} />
+                        </div>
+                    </>
+                ) : null}
                 {row.kind === "report" && row.report ? (
                     <>
                         <p className="mt-1 break-words text-muted-foreground">{row.report.title}</p>

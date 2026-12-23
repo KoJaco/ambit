@@ -1,4 +1,4 @@
-import type { LedgerRecord, LedgerSummary, Readiness, ReadinessLine, ReadinessState, VerifyState } from "./api";
+import type { LedgerRecord, RequestStatus, RequestView, LedgerSummary, Readiness, ReadinessLine, ReadinessState, VerifyState } from "./api";
 
 // Plain-language evidence state for a node. "Not configured" and "not run" are never shown as
 // a pass: absence of evidence is stated, not hidden.
@@ -37,6 +37,8 @@ const LINE_KIND_LABEL: Record<string, string> = {
     edge: "Dependent",
     review: "Review",
     claim: "Claim",
+    request: "Request to",
+    contract: "Contract",
     merge: "Merge",
 };
 
@@ -97,4 +99,34 @@ export function reportsOf(records: LedgerRecord[]): ReportView[] {
         .filter((r) => r.kind === "report")
         .reverse()
         .map((record) => ({ record, promotedTo: promoted.get(record.id) }));
+}
+
+// Change requests aimed at a node (they sit in its ledger), newest last, with the latest status
+// folded in. Declined and done ones stay in the list, marked closed.
+export function requestsOf(records: LedgerRecord[]): RequestView[] {
+    const byId = new Map<string, RequestView>();
+    for (const r of records) {
+        if (r.kind === "change_request") {
+            byId.set(r.id, { id: r.id, from: r.from ?? "", to: r.to ?? "", text: r.text ?? "", paths: r.paths, blocks_source: r.blocks_source, at: r.at, actor: r.actor, status: "open" });
+        } else if (r.kind === "request_status" && r.ref) {
+            const v = byId.get(r.ref);
+            if (v) {
+                v.status = (r.status as RequestStatus) ?? v.status;
+                v.reason = r.reason;
+                if (r.commit) v.commit = r.commit;
+            }
+        }
+    }
+    return [...byId.values()];
+}
+
+export function requestIsClosed(v: Pick<RequestView, "status">): boolean {
+    return v.status === "done" || v.status === "declined";
+}
+
+// What a contract line says: confirmed in code, intended (not yet), or stale since the commit.
+export function contractNote(l: Pick<ReadinessLine, "detail" | "stale" | "commit">): string {
+    if (l.detail === "intended") return "intended, not yet in code";
+    if (l.stale) return `confirmed at ${(l.commit ?? "").slice(0, 7)}, files in scope changed since`;
+    return `confirmed in code${l.commit ? ` at ${l.commit.slice(0, 7)}` : ""}`;
 }
