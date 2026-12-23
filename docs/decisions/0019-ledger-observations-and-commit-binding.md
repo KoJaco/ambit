@@ -61,10 +61,34 @@ follow-ups on commits and the read cost.
 - `get_ledger` and `get_node_round` carry an `attribution` field.
 - New node field `requires`, new lint rule `verify-requires` (advisory), new config keys `trunk`
   and `repo_verify`.
-- The done gate is unchanged in this stage. `check_done` is removed in the readiness stage.
+- The done gate is unchanged in this stage. `check_done` is removed in the readiness stage (see "Stage 29: readiness" below).
+
+## Stage 29: readiness
+
+- `check_done` is removed. It gave one verdict computed live and recorded nothing. Its jobs moved:
+  scope, deliverables and drift are observations (`ambit ledger observe`), verify is `run_verify`,
+  the completion advice is `may_set` in readiness, the contract-changed warning is a readiness
+  warning, and attribution is `Ambit-Node` trailers.
+- `get_readiness` (MCP), `GET /api/nodes/{id}/readiness` and `ambit readiness` read the ledger
+  and the checkout and return evidence lines with no overall verdict and no `pass` field. A line
+  nobody recorded is `missing`; `unmet` lists the facts that need a reader's attention.
+- **Staleness** is the change of files in the node's scope (the milestone's own globs for
+  milestone lines) between the line's commit and the checkout, whitespace-insensitive
+  (`git diff -w --ignore-blank-lines`), with untracked files counted. It is a warning: the done
+  gate does not read it. A schema-1 record has no commit and is shown as `unbound`.
+- **Acknowledge** is a ledger record naming the observation, a reason and the commit and tree it
+  was made at. It hides a staleness warning until the scope changes again. It does not hide a
+  failure or a missing line.
+- Milestones may carry `scope` globs; evidence and commits are attributed per milestone through
+  `Ambit-Milestone`. Milestone status stays set by people; ambit does not derive it. A new
+  advisory lint rule, `milestone-scope`, flags a milestone glob the node's scope does not cover.
+- Agents record scope, deliverables and drift observations with the CLI for now; MCP write tools
+  come with stage 31.
 
 ## Follow-ups
-- [ ] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
+- [x] Readiness projection that reads observations, staleness and acknowledgements (stage 29).
+- [ ] `ambit ledger post --kind acknowledge --worktree X` stamps the main checkout, not the worktree; pass `--commit` for now (review of stage 29, S5).
+- [ ] Add the project stage gate to readiness `may_set`; `-w` staleness hides re-indentation in Python or YAML.
 - [ ] MCP write tools for claims and observations for subagents (stage 31).
 - [ ] SSE event for ledger changes; cap or archive old observations.
 - [ ] Resolve node_modules/.bin tools when probing versions for the fingerprint (they record `unknown`).

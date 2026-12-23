@@ -257,6 +257,8 @@ export type Milestone = {
     id: string;
     label?: string;
     status?: MilestoneStatus;
+    /** Globs narrowing the node's scope to this milestone's files. */
+    scope?: string[];
 };
 
 // Optional build-planning fields on a node (stage C). All omitted when empty.
@@ -1127,6 +1129,46 @@ export function getLedger(
     return send(`/ledger?node=${encodeURIComponent(nodeId)}`, { signal });
 }
 
+export type ReadinessState = "pass" | "fail" | "not_configured" | "not_runnable" | "missing";
+export type ReadinessLine = {
+    kind: string;
+    name?: string;
+    state: ReadinessState;
+    record_id?: string;
+    observed_at?: string;
+    commit?: string;
+    dirty?: boolean;
+    by?: string;
+    milestone?: string;
+    reason?: string;
+    detail?: string;
+    /** No commit was recorded, so its age cannot be judged. */
+    unbound?: boolean;
+    /** The line has a commit but its age could not be judged; stale_reason says why. */
+    age_unknown?: boolean;
+    /** Files in scope changed since the commit (whitespace-only edits do not count). */
+    stale?: boolean;
+    stale_reason?: string;
+    acknowledged?: { id: string; by?: string; reason: string; commit?: string };
+};
+export type Readiness = {
+    node_id: string;
+    head?: string;
+    attribution_range?: { base?: string; head?: string };
+    lines: ReadinessLine[];
+    unmet: string[];
+    done_blockers: string[];
+    may_set: { agent_may_complete: boolean; review_required: boolean; finish_status: string; partial?: boolean; reason?: string; note?: string };
+    milestones?: { id: string; label?: string; status?: string; scope?: string[]; commits: string[]; lines: ReadinessLine[]; unmet: string[] }[];
+    warnings: string[];
+};
+
+// What the ledger says about a node: evidence lines with commit, staleness and acknowledgements.
+// There is no overall verdict.
+export function getReadiness(nodeId: string, signal?: AbortSignal): Promise<Readiness> {
+    return send(`/nodes/${encodeURIComponent(nodeId)}/readiness`, { signal });
+}
+
 // Every open finding and unanswered decision in the project.
 // done_blockers: for each node awaiting review, why the server would refuse done (absent = it would pass).
 export function getFindings(
@@ -1151,6 +1193,7 @@ export type LedgerPost =
           by?: string;
       }
     | { kind: "decision_answer"; ref: string; answer: string; by?: string }
+    | { kind: "acknowledge"; ref: string; reason: string; by?: string }
     | {
           kind: "finding";
           node_id: string;

@@ -2,7 +2,6 @@ package core
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -10,69 +9,11 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 )
 
-// DoneOptions selects what CheckDone inspects.
-type DoneOptions struct {
-	// Root is where .arch lives and the default checkout to inspect.
-	Root string
-	// FilesDir inspects another checkout (a git worktree) of the same repository.
-	FilesDir string
-	// NodeID is the node being finished.
-	NodeID NodeID
-	// Base is the git ref the branch started from. Empty finds main or master.
-	Base string
-	// RunVerify also runs the node's verify commands (opt-in: they execute shell commands
-	// from the model). Without it a node with verify commands reports verify as not_run.
-	RunVerify bool
-	// VerifyTimeoutS is the per-command timeout when RunVerify is set.
-	VerifyTimeoutS int
-}
-
 // DoneViolation is one file outside the node's scope.
 type DoneViolation struct {
 	Path   string `json:"path"`
 	Rule   string `json:"rule"`
 	Detail string `json:"detail,omitempty"`
-}
-
-// DoneCompletion tells the agent what it may do next under the completion policy.
-type DoneCompletion struct {
-	AgentMayComplete bool `json:"agent_may_complete"`
-	ReviewRequired   bool `json:"review_required"`
-	// FinishStatus is the status to set when finished: needs_review, done, or empty when
-	// agents may not mark nodes finished.
-	FinishStatus string `json:"finish_status"`
-	// Partial is true when the node declares milestones and not all are done: the node is
-	// not finished, so FinishStatus is never done.
-	Partial bool `json:"partial,omitempty"`
-	// Reason says why FinishStatus is what it is when that is not the plain default.
-	Reason string `json:"reason,omitempty"`
-}
-
-// DoneReport is the single "am I done?" answer.
-type DoneReport struct {
-	NodeID NodeID `json:"node_id"`
-	// Pass means no problems were found (scope, drift, deliverables, and verify when run).
-	// It is not evidence that the node works: read State for that.
-	Pass bool `json:"pass"`
-	// State is the evidence level: pass only when files changed, nothing failed, and verify
-	// ran and passed. Otherwise fail, not_run (verify commands exist but were not run), or
-	// not_configured (nothing to check: no changes, no usable base, or no verify commands).
-	State string `json:"state"`
-	// Checks lists each sub-check and the state it reached.
-	Checks     []DoneCheck     `json:"checks"`
-	Base       string          `json:"base"`
-	Files      []string        `json:"files"`
-	Violations []DoneViolation `json:"scope_violations"`
-	Drift      DriftReport     `json:"drift"`
-	Verify     []string        `json:"verify_commands"`
-	Completion DoneCompletion  `json:"completion"`
-	// Deliverables is the declared-deliverable check; absent when the node declares none.
-	Deliverables *DeliverablesReport `json:"deliverables,omitempty"`
-	// Milestones are the node's milestones, when it declares any.
-	Milestones  []Milestone `json:"milestones,omitempty"`
-	Problems    []string    `json:"problems"`
-	Warnings    []string    `json:"warnings"`
-	ReviewNotes string      `json:"review_notes,omitempty"`
 }
 
 // BranchFiles lists files that differ from base in the checkout at dir: committed and
@@ -146,177 +87,6 @@ func BranchFiles(dir, base string) (files []string, resolved string, err error) 
 		}
 	}
 	return files, base, nil
-}
-
-// CheckDone answers "am I done?" for a node in one call: it takes the files that changed
-// on the branch (not a hand-built list), checks them against the node's scope, runs drift
-// limited to the node, reports contract changes, and states what the completion policy
-// lets the agent do next. Pass means no scope violation and no node drift.
-func CheckDone(idx *Index, opts DoneOptions) (DoneReport, error) {
-	rep := DoneReport{NodeID: opts.NodeID, Files: []string{}, Violations: []DoneViolation{}, Checks: []DoneCheck{}, Problems: []string{}, Warnings: []string{}, Verify: []string{}}
-	checkoutDir := opts.Root
-	if opts.FilesDir != "" {
-		top, err := resolveWorktree(opts.Root, opts.FilesDir)
-		if err != nil {
-			return rep, err
-		}
-		checkoutDir = top
-	}
-	files, base, err := BranchFiles(checkoutDir, opts.Base)
-	if err != nil {
-		return rep, err
-	}
-	rep.Base = base
-	baseUnreliable := false
-	if head, herr := revParseHead(checkoutDir); herr == nil && head == base && opts.Base == "" && onTrunkOrNoTrunk(checkoutDir) {
-		baseUnreliable = true
-		rep.Warnings = append(rep.Warnings, "no trunk branch (main or master) to compare with, or you are on it: only uncommitted changes were checked; pass base to include committed work")
-	}
-	rep.Files = append(rep.Files, files...)
-
-	viol, probs, warns, err := idx.scopeViolations(opts.NodeID, files)
-	if err != nil {
-		return rep, err
-	}
-	rep.Violations = append(rep.Violations, viol...)
-	rep.Problems = append(rep.Problems, probs...)
-	rep.Warnings = append(rep.Warnings, warns...)
-
-	rep.Drift, err = DriftWith(idx, DriftOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID})
-	if err != nil {
-		return rep, err
-	}
-	idx.mu.Lock()
-	var deliverables []string
-	if n0 := idx.Nodes[opts.NodeID]; n0 != nil {
-		deliverables = cloneStrings(n0.Deliverables)
-	}
-	idx.mu.Unlock()
-	driftBad := false
-	for _, u := range rep.Drift.Unmatched {
-		if globNamedByDeliverable(u.Glob, deliverables) {
-			// The file is a declared deliverable that does not exist yet; the deliverables
-			// check below reports it, so it is not also an unmatched glob.
-			rep.Warnings = append(rep.Warnings, fmt.Sprintf("%s glob %q matches no file yet; it names a declared deliverable (checked below)", u.Field, u.Glob))
-			continue
-		}
-		driftBad = true
-		rep.Problems = append(rep.Problems, fmt.Sprintf("%s glob %q matches no file yet", u.Field, u.Glob))
-	}
-	for _, o := range rep.Drift.Overlaps {
-		driftBad = true
-		rep.Problems = append(rep.Problems, fmt.Sprintf("%s is owned by several non-nested nodes", o.Path))
-	}
-
-	if len(deliverables) > 0 {
-		dr := checkDeliverablePaths(checkoutDir, opts.NodeID, deliverables)
-		rep.Deliverables = &dr
-		rep.Problems = append(rep.Problems, dr.Problems...)
-	}
-
-	idx.mu.Lock()
-	n := idx.Nodes[opts.NodeID]
-	m := idx.activeMethodLocked()
-	if n != nil {
-		rep.Verify = append(rep.Verify, n.Verify...)
-		rep.Milestones = append(rep.Milestones, n.Milestones...)
-		if idx.contractChangedLocked(n) {
-			rep.Warnings = append(rep.Warnings, "a contract this node must honour changed after its status was last set; re-read get_context and re-check the implementation")
-		}
-		rep.Completion = DoneCompletion{AgentMayComplete: m.Completion.AgentMayComplete, ReviewRequired: reviewRequiredFor(m, n)}
-		open := openMilestones(n)
-		switch {
-		case !m.Completion.AgentMayComplete:
-			rep.ReviewNotes = "Agents may not mark nodes finished under this method: report your result to the architect."
-		case len(open) > 0:
-			rep.Completion.FinishStatus = string(StatusNeedsReview)
-			rep.Completion.Partial = true
-			rep.Completion.Reason = "milestones not done: " + strings.Join(open, ", ")
-			rep.ReviewNotes = "Only part of this node is finished (" + rep.Completion.Reason + "): set needs_review, not done, and say what remains."
-		case n.Risk == RiskHigh:
-			rep.Completion.ReviewRequired = true
-			rep.Completion.FinishStatus = string(StatusNeedsReview)
-			rep.Completion.Reason = "risk is high"
-			rep.ReviewNotes = "Risk is high: set needs_review, not done."
-		case rep.Completion.ReviewRequired:
-			rep.Completion.FinishStatus = string(StatusNeedsReview)
-			rep.ReviewNotes = "Review is required: set needs_review, not done."
-		default:
-			rep.Completion.FinishStatus = string(StatusDone)
-		}
-		if n.Risk != "" {
-			rep.Warnings = append(rep.Warnings, "node risk is "+n.Risk)
-		}
-	}
-	idx.mu.Unlock()
-	verifyState, verifyDetail := CheckNotConfigured, "the node has no verify commands, so nothing proves it works"
-	if len(rep.Verify) > 0 {
-		verifyState, verifyDetail = CheckNotRun, "verify commands exist but were not run; call run_verify"
-		if opts.RunVerify {
-			vr, verr := RunVerify(context.Background(), idx, VerifyOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID, TimeoutS: opts.VerifyTimeoutS})
-			if verr != nil {
-				return rep, verr
-			}
-			verifyState, verifyDetail = vr.State, fmt.Sprintf("%d passed, %d failed, %d timed out, %d not runnable", vr.Passed, vr.Failed, vr.TimedOut, vr.NotRunnable)
-			if vr.State == CheckFail {
-				rep.Problems = append(rep.Problems, "verify failed: "+verifyDetail)
-			}
-		} else {
-			rep.Warnings = append(rep.Warnings, "verify commands were not run: this result is not evidence the node works")
-		}
-	} else {
-		rep.Warnings = append(rep.Warnings, "the node has no verify commands: this result is not evidence the node works")
-	}
-
-	scopeState, scopeDetail := CheckPass, fmt.Sprintf("%d changed file(s) checked", len(files))
-	switch {
-	case len(rep.Violations) > 0:
-		scopeState, scopeDetail = CheckFail, fmt.Sprintf("%d file(s) outside scope", len(rep.Violations))
-	case baseUnreliable:
-		scopeState, scopeDetail = CheckNotConfigured, "committed work is invisible: no trunk to compare with, or you are on it; pass base"
-	case len(files) == 0:
-		scopeState, scopeDetail = CheckNotConfigured, "no changed files, so nothing was checked"
-	}
-	driftState := CheckPass
-	if driftBad {
-		driftState = CheckFail
-	}
-	delivState, delivDetail := CheckNotConfigured, "the node declares no deliverables"
-	if rep.Deliverables != nil {
-		delivState, delivDetail = rep.Deliverables.State, fmt.Sprintf("%d declared", rep.Deliverables.Declared)
-	}
-	rep.Checks = append(rep.Checks,
-		DoneCheck{Name: "scope", State: scopeState, Detail: scopeDetail},
-		DoneCheck{Name: "drift", State: driftState},
-		DoneCheck{Name: "deliverables", State: delivState, Detail: delivDetail},
-		DoneCheck{Name: "verify", State: verifyState, Detail: verifyDetail},
-	)
-	rep.Pass = len(rep.Problems) == 0
-	rep.State = overallDoneState(rep.Checks, rep.Pass)
-	return rep, nil
-}
-
-// overallDoneState is fail if anything failed; pass only when scope and verify both passed
-// (deliverables and drift may be not_configured); otherwise the weaker of not_run and
-// not_configured.
-func overallDoneState(checks []DoneCheck, noProblems bool) string {
-	if !noProblems {
-		return CheckFail
-	}
-	state := map[string]string{}
-	for _, c := range checks {
-		if c.State == CheckFail {
-			return CheckFail
-		}
-		state[c.Name] = c.State
-	}
-	if state["scope"] == CheckPass && state["verify"] == CheckPass {
-		return CheckPass
-	}
-	if state["verify"] == CheckNotRun {
-		return CheckNotRun
-	}
-	return CheckNotConfigured
 }
 
 // scopeViolations checks files against the node's scope. A file outside scope that a recorded

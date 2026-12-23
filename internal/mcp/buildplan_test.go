@@ -55,7 +55,7 @@ func TestReadOnlyToolsAreAnnotated(t *testing.T) {
 		t.Fatal(err)
 	}
 	readOnlyTools := map[string]bool{
-		"get_context": true, "check_scope": true, "get_graph": true, "list_proposals": true, "check_done": true,
+		"get_context": true, "check_scope": true, "get_graph": true, "list_proposals": true, "get_readiness": true,
 		"get_proposal": true, "wait_for_proposal": true, "list_icons": true, "check_drift": true, "get_build_order": true,
 		"get_started": true, "check_model": true, "check_deliverables": true,
 		"check_contract_sync": true, "get_ledger": true, "get_node_round": true,
@@ -159,9 +159,13 @@ func TestPlanToolsEndToEnd(t *testing.T) {
 	if cs["pass"] != false || !strings.Contains(strings.Join(anyStrings(cs["problems"]), "|"), "docs/ref.md does not exist") {
 		t.Fatalf("check_contract_sync %v", cs)
 	}
-	done := callTool(t, s, "check_done", map[string]any{"node_id": "n"})
-	if done["deliverables"] == nil {
-		t.Fatalf("check_done lacks deliverables: %v", done)
+	rd := callTool(t, s, "get_readiness", map[string]any{"node_id": "n"})
+	found := false
+	for _, l := range rd["lines"].([]any) {
+		found = found || l.(map[string]any)["kind"] == "deliverables"
+	}
+	if !found {
+		t.Fatalf("get_readiness lacks a deliverables line: %v", rd)
 	}
 	res, err := s.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: "run_verify", Arguments: map[string]any{"node_id": "ghost"}})
 	if err != nil || !res.IsError {

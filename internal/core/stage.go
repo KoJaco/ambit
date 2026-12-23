@@ -156,3 +156,48 @@ func (idx *Index) completionGateLocked(id NodeID, status Status) error {
 	}
 	return nil
 }
+
+// CompletionAdvice says what an agent may set when it finishes a node, under the completion
+// policy of the active method. It is advice read from the policy and the node's own fields;
+// update_node_status enforces the same rules (see completionGateLocked).
+type CompletionAdvice struct {
+	AgentMayComplete bool `json:"agent_may_complete"`
+	ReviewRequired   bool `json:"review_required"`
+	// FinishStatus is the status to set when finished: needs_review, done, or empty when
+	// agents may not mark nodes finished.
+	FinishStatus string `json:"finish_status"`
+	// Partial is true when the node declares milestones and not all are done: the node is
+	// not finished, so FinishStatus is never done.
+	Partial bool `json:"partial,omitempty"`
+	// Reason says why FinishStatus is what it is when that is not the plain default.
+	Reason string `json:"reason,omitempty"`
+	// Note is a sentence for the agent.
+	Note string `json:"note,omitempty"`
+}
+
+// completionAdviceFor applies the method's completion policy to node n. Call it with idx.mu
+// held (or with a method and node nobody else mutates).
+func completionAdviceFor(m *Method, n *Node) CompletionAdvice {
+	c := CompletionAdvice{AgentMayComplete: m.Completion.AgentMayComplete, ReviewRequired: reviewRequiredFor(m, n)}
+	open := openMilestones(n)
+	switch {
+	case !m.Completion.AgentMayComplete:
+		c.Note = "Agents may not mark nodes finished under this method: report your result to the architect."
+	case len(open) > 0:
+		c.FinishStatus = string(StatusNeedsReview)
+		c.Partial = true
+		c.Reason = "milestones not done: " + strings.Join(open, ", ")
+		c.Note = "Only part of this node is finished (" + c.Reason + "): set needs_review, not done, and say what remains."
+	case n.Risk == RiskHigh:
+		c.ReviewRequired = true
+		c.FinishStatus = string(StatusNeedsReview)
+		c.Reason = "risk is high"
+		c.Note = "Risk is high: set needs_review, not done."
+	case c.ReviewRequired:
+		c.FinishStatus = string(StatusNeedsReview)
+		c.Note = "Review is required: set needs_review, not done."
+	default:
+		c.FinishStatus = string(StatusDone)
+	}
+	return c
+}

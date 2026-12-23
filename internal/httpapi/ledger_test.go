@@ -91,3 +91,28 @@ func TestFindingsReportsTheDoneGatesRealAnswer(t *testing.T) {
 		t.Fatalf("approved node should pass: %v", m)
 	}
 }
+
+func TestReadinessEndpoint(t *testing.T) {
+	idx, _ := newModel(t)
+	if c := doJSON(t, idx, http.MethodPost, "/nodes", map[string]any{"id": "svc", "name": "Svc", "type": "service", "verify": []string{"true"}}).Code; c != http.StatusCreated {
+		t.Fatal(c)
+	}
+	m := decodeMap(t, getJSON(t, idx, "/nodes/svc/readiness"))
+	lines, _ := m["lines"].([]any)
+	if len(lines) == 0 || m["unmet"] == nil || m["done_blockers"] == nil || m["may_set"] == nil {
+		t.Fatalf("%v", m)
+	}
+	for _, k := range []string{"pass", "verdict", "state"} {
+		if _, ok := m[k]; ok {
+			t.Fatalf("readiness has no overall verdict, found %q", k)
+		}
+	}
+	for _, base := range []string{"--output=x", "nope-not-a-ref"} {
+		if code := doJSON(t, idx, http.MethodGet, "/nodes/svc/readiness?base="+base, nil).Code; code != http.StatusBadRequest {
+			t.Fatalf("a bad base is the caller's mistake, got %d for %q", code, base)
+		}
+	}
+	if code := doJSON(t, idx, http.MethodGet, "/nodes/ghost/readiness", nil).Code; code != http.StatusNotFound {
+		t.Fatalf("unknown node: %d", code)
+	}
+}

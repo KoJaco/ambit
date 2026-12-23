@@ -275,7 +275,7 @@ direct dependencies and dependents only, unmet dependencies, container-aware don
 `check_scope` instruction; **verify commands**; **deliverables, references, milestones, human
 gates (with cleared state) and the nodes you gate**, when the node declares them; the
 **risk and review** line that links risk to how you finish (`risk: high` finishes at
-`needs_review`); and a closing line to run `check_done` and `update_node_status` when done,
+`needs_review`); and a closing line to record evidence, read it with `get_readiness` and then `update_node_status` when done,
 followed by the subagent guidance. `ambit brief export [--node id|--all] [--out dir] [--force]`
 writes the same briefs to `.arch/briefs/<node>.md` (marked as generated; a file without the
 marker is not overwritten unless `--force`; externals and pure containers are skipped by
@@ -463,7 +463,7 @@ files owned by two or more nodes of which at least two are not in an ancestor/de
 relationship) and `ignored_files` (count skipped by ignore globs). In a partial-scope project
 (`config.json` `scope: "partial"`), unowned files are reported only when they match an `include`
 glob of some part, and `outside_parts` counts the others; `part` restricts the unowned list to
-one part's globs (`check_model` and `check_done` use the same drift). `node_id` limits the
+one part's globs (`check_model` and the drift observation use the same drift). `node_id` limits the
 report to that node's globs and overlaps (unowned files are not reported). `worktree` reads
 files from another checkout of the same repository (a linked git worktree), so an agent
 can verify its own branch; the model still comes from the server's `.arch`. A path from a
@@ -494,49 +494,66 @@ gated.
 `review_required` an agent may not set `done`; it sets `needs_review` and a human sets `done`.
 With `agent_may_complete: false` an agent may set neither. Whatever the policy, an agent may
 not set `done` on a node that still has milestones not `done`, or whose `risk` is `high`: it
-sets `needs_review` (this is what `check_done` reports as `finish_status`). A node's own `review` field
+sets `needs_review` (this is what `get_readiness` reports as `may_set.finish_status`). A node's own `review` field
 (`required` or `none`) overrides `review_required` for that node. Built-in methods leave the
 policy open (agents may complete); a project turns it on with `method_overrides.completion`
 in `config.json` or in a user method. The human UI and HTTP status control are not gated.
 
 > Changed in stage 22: `pass` on `check_deliverables`, `run_verify` and `check_dependents` is now
 > false when nothing was checked (use `state`), and `get_build_order` gains `startable` and
-> `in_flight`. `check_done.pass` keeps its meaning ("no problems found"); read its `state`.
+> `in_flight`. (`check_done`, which these notes once covered, was removed in stage 29; see
+> `get_readiness`.)
 
-#### `check_done(node_id, worktree?, base?)`
+#### `get_readiness(node_id, worktree?, base?)`
 
-One pass/fail answer to "am I done?" for a node. It takes the files changed on the branch
-(committed, uncommitted and untracked, against `base`, default the merge-base with `main` or
-`master`; `.arch/` is left out), checks them against the node's scope, runs drift limited to
-the node, checks the node's declared `deliverables`, flags contracts that changed after the
-node's status was last set, lists the node's `verify` commands and reports the status the
-agent may set next (`completion`). It never runs the verify commands (they are shell commands
-from the model; call `run_verify`, which is not read-only), so a node with verify commands
-reports verify as `not_run`. `pass` means no
-problem was found (no scope violation, no node drift, no missing deliverable, no failed verify):
-it is not evidence the node works. `state` is the evidence level: `pass` only when files
-changed, nothing failed and the verify commands ran and passed; otherwise `fail`, `not_run`
-(verify commands exist but were not run) or `not_configured` (nothing to check: no changed
-files, no usable base, or no verify commands). `checks` lists `{name, state, detail?}` for
-`scope`, `drift`, `deliverables` and `verify`. Read-only.
+What the ledger says about a node right now, as evidence lines with no overall verdict
+(stage 29; it replaces `check_done`). Read-only: it runs nothing and records nothing. To create
+evidence, commit first, then call `run_verify` or `check_dependents`, or run
+`ambit ledger observe --source scope|deliverables|drift` (`check_deliverables` only reads and
+records nothing); then read this again.
 
-- Committed work on `main` or `master`, or in a repository with neither, is invisible to the
-  default base (HEAD is the base): `scope` is then `not_configured`, never `pass`. Pass `base`.
+Result: `{node_id, head, attribution_range?, lines, unmet, done_blockers, may_set, milestones?,
+warnings}`.
 
-- Pass `base` (a git ref, for example the integration branch your work started from) so a
-  branch that carries other nodes' commits is attributed correctly; the default merge-base
-  with trunk would count their files as yours.
-- A scope or implementation glob that matches no file yet is not reported as unmatched when a
-  declared deliverable names it (the glob equals or matches the deliverable path); the
-  missing deliverable is reported instead. Globs such as `docs/decisions/0003-*.md` match
-  files present, even untracked, in the worktree.
-- `deliverables` (when the node declares any) is the `check_deliverables` report; `milestones`
-  lists the node's milestones.
-- `completion.finish_status` is never plain `done` when the node is not fully finished:
-  milestones not all `done` give `needs_review` with `completion.partial: true` and a
-  `reason`; `risk: high` gives `needs_review` (`reason: risk is high`, the review gate itself
-  is unchanged); otherwise `needs_review` when review is required and `done` when not, or empty
-  when agents may not finish nodes.
+- `lines` has one entry per kind of evidence: `scope`, `deliverables` and `drift` (the latest
+  observation of each), `verify` (one per verify command, `not_configured` when the node has
+  none), `edge` (one per dependent that has verify commands), `review`, `findings` and
+  `decisions` (what is open now), `text_sync`, and the latest `claim` and `merge` when there are
+  any. Each line is `{kind, name?, state, record_id?, observed_at?, commit?, dirty?, by?,
+  milestone?, reason?, detail?, unbound?, stale?, stale_reason?, acknowledged?}`. `state` is the
+  recorded observation state (`pass`, `fail`, `not_configured`, `not_runnable`) or `missing`
+  when nobody recorded it.
+- **Staleness** is a warning, never a gate. A line is `stale` when a file it depends on changed
+  after the line's `commit`: for most lines the node's scope (the milestone's own globs for
+  milestone lines); for `scope` any file; for `deliverables` the scope plus the deliverable
+  paths; for `drift` the scope plus the implementation globs. Changes counted are
+  committed, uncommitted and untracked ones, ignoring whitespace-only and blank-line-only edits
+  (`git diff -w`; this also hides re-indentation in whitespace-significant files such as Python
+  or YAML); `stale_reason` names up to three paths. Evidence taken with uncommitted changes is
+  fresh while HEAD and the tree are exactly as they were; commit first, then record evidence on
+  the commit. When the age cannot be judged (the line has a commit but the node has no globs,
+  git failed or a glob does not parse) the line says `age_unknown` with the reason; this is
+  never shown as fresh. A line taken
+  with uncommitted changes is also stale when the working tree differs now (`diff_hash`). A
+  commit that is gone from history is stale. A line with no commit (a schema-1 `verify_run`)
+  is `unbound`: its age is unknown. `acknowledged` shows an `acknowledge` record for the line;
+  it hides `stale` only while the scope has not changed again since the commit and tree it was
+  made at. A failed, missing or not-runnable line is never hidden by an acknowledgement.
+- `unmet` lists, as sentences, the lines that are missing, failed, not runnable or stale and not
+  acknowledged. It is a list of facts, not a verdict; ambit does not say the node is ready.
+- `done_blockers` is why the ledger would refuse `done` now (open blocker findings, open
+  decisions, a missing approving review, verify not passing: the strings `DoneBlockersFor`
+  gives). Stale evidence never blocks. `update_node_status` can also refuse for milestones, risk,
+  review policy and the project stage.
+- `may_set` is the completion policy's advice (`finish_status`, `agent_may_complete`,
+  `review_required`, `partial`, `reason`, `note`). It does not know the project stage.
+- `milestones` lists, for each milestone of the node, its attributed commits (those whose
+  `Ambit-Milestone` trailer names it, found with `Ambit-Node`), its `scope` globs and the latest
+  evidence recorded for it (observations and claims carry `milestone`).
+- `attribution_range` is the node's commit range from `Ambit-Node` trailers on this branch.
+- Pass `base` (a git ref) when the branch started from an integration branch, and `worktree`
+  for a git worktree. HTTP: `GET /api/nodes/{id}/readiness[?base=]`. CLI:
+  `ambit readiness --node id [--base ref] [--worktree path] [--json]`.
 
 #### `check_deliverables(node_id, worktree?)`
 
@@ -602,7 +619,7 @@ exists, status}], problems}` where `source` is `references` or `contract`.
 #### Subagent guidance
 
 Give a subagent that implements a node the read-only tools: `get_context`, `check_scope`,
-`check_done`, `check_drift`, `get_build_order`, `get_graph`, `list_proposals`, `get_proposal`,
+`get_readiness`, `check_drift`, `get_build_order`, `get_graph`, `list_proposals`, `get_proposal`,
 `list_icons`, `get_started`, `check_model`, `check_deliverables` and `check_contract_sync`.
 All of them carry the MCP `readOnlyHint` annotation. `run_verify` and `check_dependents`
 execute shell commands, so they do not carry it (they are annotated `destructiveHint` and

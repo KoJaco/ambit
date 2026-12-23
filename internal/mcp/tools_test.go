@@ -281,7 +281,7 @@ func TestMCPServerListsTools(t *testing.T) {
 		"set_relationship": true, "delete_relationship": true, "get_context": true, "check_scope": true, "update_node_status": true,
 		"get_graph": true, "list_proposals": true, "list_icons": true, "check_drift": true,
 		"set_constraints": true, "get_build_order": true, "get_started": true, "check_model": true,
-		"get_proposal": true, "wait_for_proposal": true, "check_done": true,
+		"get_proposal": true, "wait_for_proposal": true, "get_readiness": true,
 		"rename_node": true, "withdraw_proposal": true,
 		"check_deliverables": true, "run_verify": true, "check_dependents": true, "check_contract_sync": true, "set_part": true,
 		"record_review": true, "record_finding": true, "resolve_finding": true, "record_decision": true, "answer_decision": true, "record_change_note": true, "get_ledger": true, "get_node_round": true,
@@ -731,7 +731,7 @@ func TestProposalToolsReportAndWait(t *testing.T) {
 	}
 }
 
-func TestCheckDoneToolAndStatusGate(t *testing.T) {
+func TestReadinessToolAndStatusGate(t *testing.T) {
 	idx, dir := openFixture(t)
 	env := &toolEnv{idx: idx, dir: dir}
 	ctx := context.Background()
@@ -753,29 +753,53 @@ func TestCheckDoneToolAndStatusGate(t *testing.T) {
 			t.Fatalf("git %v: %v %s", args, err, out)
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(dir, "svc"), 0o755); err != nil {
-		t.Fatal(err)
+	_, rd, err := env.handleGetReadiness(ctx, nil, getReadinessIn{NodeID: string(id)})
+	if err != nil || rd.MaySet.FinishStatus != "done" || len(rd.Unmet) == 0 || len(rd.DoneBlockers) == 0 {
+		t.Fatalf("a node with a verify command and no evidence lists what is unmet: %+v %v", rd, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "svc", "a.go"), []byte("package svc\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, rep, err := env.handleCheckDone(ctx, nil, checkDoneIn{NodeID: string(id)})
-	if err != nil || !rep.Pass || len(rep.Verify) != 1 || rep.Completion.FinishStatus != "done" {
-		t.Fatalf("check_done: %+v %v", rep, err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "stray.txt"), []byte("x\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, rep, _ = env.handleCheckDone(ctx, nil, checkDoneIn{NodeID: string(id)}); rep.Pass || len(rep.Violations) != 1 {
-		t.Fatalf("stray file should fail scope: %+v", rep)
+	if _, _, err := env.handleGetReadiness(ctx, nil, getReadinessIn{NodeID: "ghost"}); err == nil {
+		t.Fatal("unknown node should error")
 	}
 	if err := idx.SetConfigKeys(map[string]any{"method_overrides": map[string]any{"completion": map[string]any{"review_required": true}}}); err != nil {
 		t.Fatal(err)
+	}
+	if _, rd, _ = env.handleGetReadiness(ctx, nil, getReadinessIn{NodeID: string(id)}); rd.MaySet.FinishStatus != "needs_review" {
+		t.Fatalf("review required: %+v", rd.MaySet)
 	}
 	if _, _, err := env.handleUpdateNodeStatus(ctx, nil, updateStatusIn{NodeID: string(id), Status: "done"}); err == nil || !strings.Contains(err.Error(), "needs_review") {
 		t.Fatalf("done should be refused: %v", err)
 	}
 	if _, _, err := env.handleUpdateNodeStatus(ctx, nil, updateStatusIn{NodeID: string(id), Status: "needs_review"}); err != nil {
 		t.Fatalf("needs_review: %v", err)
+	}
+}
+
+// check_done was removed: no tool, brief or guidance may point an agent at it.
+func TestNoSurfaceMentionsCheckDone(t *testing.T) {
+	if strings.Contains(core.BriefClosing, "check_done") {
+		t.Fatal("the brief closing still mentions check_done")
+	}
+	for name, text := range map[string]string{
+		"createNode": createNodeDescription, "seedModel": seedModelDescription, "buildPlanFields": buildPlanFieldsGuidance,
+		"getStarted": getStartedDescription, "readiness": getReadinessDescription, "runVerify": runVerifyDescription,
+		"checkDeliverables": checkDeliverablesDescription, "getNodeRound": getNodeRoundDescription,
+	} {
+		if strings.Contains(text, "check_done") {
+			t.Errorf("%s description mentions check_done", name)
+		}
+	}
+	for _, m := range []string{core.FreeformMethod, "design-first", "map-existing"} {
+		meth, ok := core.BuiltinMethod(m)
+		if !ok {
+			t.Fatalf("builtin method %s missing", m)
+		}
+		for _, step := range nextSteps(meth, "") {
+			if strings.Contains(step, "check_done") {
+				t.Errorf("method %s next step mentions check_done: %s", m, step)
+			}
+		}
+		if strings.Contains(meth.Guidance, "check_done") {
+			t.Errorf("method %s guidance mentions check_done", m)
+		}
 	}
 }

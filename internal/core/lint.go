@@ -35,6 +35,7 @@ const (
 	RuleVerifyRunnable     = "verify-runnable"
 	RuleTextStale          = "text-stale"
 	RuleVerifyRequires     = "verify-requires"
+	RuleMilestoneScope     = "milestone-scope"
 
 	// DefaultMaxDepth is the max-depth rule default (root nodes are depth 0).
 	DefaultMaxDepth = 3
@@ -154,6 +155,7 @@ var lintRules = []lintRule{
 	{RuleVerifyRunnable, lintVerifyRunnable},
 	{RuleTextStale, lintTextStale},
 	{RuleVerifyRequires, lintVerifyRequires},
+	{RuleMilestoneScope, lintMilestoneScope},
 }
 
 // LintRuleIDs lists the rule ids CheckModel knows, in report order.
@@ -587,4 +589,41 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// lintMilestoneScope flags a milestone scope glob that the node's own scope does not cover. A
+// milestone narrows a node; globs outside it would judge evidence against files the node does
+// not own. The test is on the glob text (a node glob that matches the milestone glob as a
+// path, or equals it), so it can miss a cover that only holds for the files and flags a
+// narrower glob only when the text differs from every node glob.
+func lintMilestoneScope(idx *Index, _ LintSetting, emit func(LintFinding)) {
+	for _, id := range idx.Order {
+		n := idx.Nodes[id]
+		if n == nil {
+			continue
+		}
+		scope := EffectiveScope(n)
+		for _, m := range n.Milestones {
+			var outside []string
+			for _, g := range m.Scope {
+				covered := false
+				for _, ng := range scope {
+					if ng == g {
+						covered = true
+						break
+					}
+					if ok, err := doublestar.Match(toSlash(ng), g); err == nil && ok {
+						covered = true
+						break
+					}
+				}
+				if !covered {
+					outside = append(outside, g)
+				}
+			}
+			if len(outside) > 0 {
+				emit(LintFinding{NodeID: id, Message: fmt.Sprintf("milestone %s scope %s is not covered by the node's scope; a milestone narrows the node, so widen the node's scope or change the milestone's", m.ID, strings.Join(outside, ", "))})
+			}
+		}
+	}
 }

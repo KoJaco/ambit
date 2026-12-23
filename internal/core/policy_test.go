@@ -147,40 +147,6 @@ func TestBriefFollowsCompletionPolicyAndShowsVerify(t *testing.T) {
 	}
 }
 
-func TestCheckDoneUsesBranchDiffInWorktree(t *testing.T) {
-	dir := commitTwoNodeRepo(t)
-	idx := reopen(t, dir)
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	writeFile(t, filepath.Join(wt, "src", "payments", "pay.ts"), "x\n")
-	gitCmd(t, wt, "add", "-A")
-	gitCmd(t, wt, "commit", "-m", "pay")
-	rep, err := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "payments-service"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !rep.Pass || len(rep.Files) != 1 || rep.Files[0] != "src/payments/pay.ts" || rep.Completion.FinishStatus != "done" {
-		t.Fatalf("clean branch: %+v", rep)
-	}
-	// Committed and uncommitted edits outside scope both count.
-	writeFile(t, filepath.Join(wt, "src", "orders", "create.ts"), "changed\n")
-	rep, err = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "payments-service"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.Pass || len(rep.Violations) != 1 || rep.Violations[0].Path != "src/orders/create.ts" {
-		t.Fatalf("scope violation missed: %+v", rep)
-	}
-	// The main checkout has no payments file yet, so its drift problem shows there.
-	rep, err = CheckDone(idx, DoneOptions{Root: dir, NodeID: "payments-service"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.Pass || len(rep.Drift.Unmatched) == 0 {
-		t.Fatalf("main checkout should show unmatched glob: %+v", rep)
-	}
-}
-
 func TestBranchFilesBeforeFirstCommit(t *testing.T) {
 	dir := t.TempDir()
 	gitInitRepo(t, dir)
@@ -226,23 +192,6 @@ func TestBranchFilesBaseHandling(t *testing.T) {
 	}
 	if _, err := os.Stat("/tmp/ambit-should-not-exist"); err == nil {
 		t.Fatal("option-like base wrote a file")
-	}
-}
-
-func TestCheckDoneWarnsWhenOnlyUncommittedWorkWasCompared(t *testing.T) {
-	dir := commitTwoNodeRepo(t) // single branch named master/main with no trunk to diverge from
-	gitCmd(t, dir, "branch", "-m", "develop")
-	idx := reopen(t, dir)
-	rep, err := CheckDone(idx, DoneOptions{Root: dir, NodeID: "orders-service"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, w := range rep.Warnings {
-		found = found || strings.Contains(w, "no trunk branch")
-	}
-	if !found {
-		t.Fatalf("fallback to HEAD should warn: %+v", rep.Warnings)
 	}
 }
 

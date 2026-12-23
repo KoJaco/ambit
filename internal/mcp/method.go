@@ -80,7 +80,7 @@ func nextSteps(m *core.Method, stage string) []string {
 	} else {
 		steps = append(steps,
 			"Call get_build_order, pick a node whose blocked_by is empty, then get_context and check_scope before editing code.",
-			"Use update_node_status to move nodes through assigned and in_progress. "+completionStep(m)+" Call check_done with your node_id (and worktree, if you work in one) before you finish.")
+			"Use update_node_status to move nodes through assigned and in_progress. "+completionStep(m)+" Before you finish, commit, then record your evidence on that commit (run_verify, and `ambit ledger observe --source scope|deliverables|drift`; check_deliverables only reads) and call get_readiness with your node_id (and worktree, if you work in one): it shows what was observed, at which commit, what is missing or stale, and what you may set.")
 	}
 	var enforced, advisory []string
 	for _, id := range core.LintRuleIDs() {

@@ -162,7 +162,7 @@ else is not. See "Invariants" below — this is enforced, not merely documented.
   most 8 commands, each at most 300 characters) — optional review metadata
   ([decision 0015](../decisions/0015-completion-policy-and-review-metadata.md)). `review`
   overrides the method's `completion.review_required` for the node; `verify` is printed in the
-  brief and by `check_done`.
+  brief and shown by `get_readiness`.
 - Build-planning fields, all optional, trimmed and bounded on write (over-limit values already on
   disk still load):
   - `external` (bool) — the node is outside the build (a third-party service, a person). It is
@@ -175,15 +175,17 @@ else is not. See "Invariants" below — this is enforced, not merely documented.
     order.
   - `deliverables` (at most 32) and `references` (at most 16) — repo-relative paths, each at
     most 300 characters, cleaned and de-duplicated. Absolute paths, `..` segments, drive letters
-    and `~` are rejected. `check_deliverables` and `check_done` verify deliverables exist and are
-    non-empty; `check_contract_sync` verifies references. A scope glob that names a deliverable
+    and `~` are rejected. `check_deliverables` verifies deliverables exist and are
+    non-empty (`get_readiness` shows the latest observation); `check_contract_sync` verifies references. A scope glob that names a deliverable
     is not an unmatched glob while the file does not exist yet.
   - `shared` (bool) — the node owns shared manifests (`go.mod`, `package.json`, lockfiles); it
     silences the `shared-manifest` lint for the manifests it owns.
-  - `milestones` (at most 16 `{id, label?, status?}`) — `id` a lowercase slug (letters, digits,
+  - `milestones` (at most 16 `{id, label?, status?, scope?}`) — `id` a lowercase slug (letters, digits,
     `-` or `_`) of at most 64 characters and unique, `label` at most 200 characters, `status`
-    `pending` (default), `in_progress` or `done`. Until all are `done`, `check_done` reports
-    `finish_status: needs_review` with `partial: true`.
+    `pending` (default), `in_progress` or `done`. Until all are `done`, `get_readiness` reports
+    `may_set.finish_status: needs_review` with `partial: true`. A milestone may also carry
+    `scope` (at most 16 relative globs that narrow the node's scope to its files): its evidence
+    is judged stale against them, and commits with `Ambit-Milestone: <id>` are attributed to it.
   - `gates` (array of at most 64 node ids, sorted on write) — on a spike, the nodes that wait
     for it: each listed node effectively depends on the spike (build order, `blocked_by`,
     waves). Each id must exist, may not be the node itself and may not create a dependency

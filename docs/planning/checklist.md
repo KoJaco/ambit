@@ -215,3 +215,10 @@ requires an ADR or a spec change, not a quiet task.
 - Ordering: [`v1-build-plan.md`](v1-build-plan.md)
 - Stages: [`stages/`](stages/)
 - Unresolved: [`open-questions.md`](open-questions.md)
+
+## Stage 29: readiness
+- [x] **29.1** Staleness by scope diff, acknowledgements, `latestObservation`.
+- [x] **29.2** `get_readiness` (MCP, HTTP, CLI) and `CompletionAdvice`.
+- [x] **29.3** Remove `check_done`; rewrite briefs, next steps, tool descriptions, docs.
+- [x] **29.4** Milestone `scope`, per-milestone readiness, `milestone-scope` lint.
+- [x] **29.5** Node panel: evidence lines, stale and acknowledged badges, Acknowledge.

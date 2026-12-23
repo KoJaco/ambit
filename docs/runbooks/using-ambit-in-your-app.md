@@ -75,8 +75,8 @@ do not block a commit.
 
 Agent worktrees created outside the project directory bypass relative deny rules in the
 harness settings (the rules resolve against the project root). Create worktrees under the
-project (for example `.worktrees/`, gitignored) or use absolute deny rules. `check_done` takes
-`worktree` to inspect one, and pass `base` when the branch started from an integration branch.
+project (for example `.worktrees/`, gitignored) or use absolute deny rules. `get_readiness` and
+`ambit ledger observe` take `worktree` to inspect one, and pass `base` when the branch started from an integration branch.
 
 ## What to commit in `.arch/`
 

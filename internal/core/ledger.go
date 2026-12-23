@@ -220,10 +220,21 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 	}
 	if r.Kind != LedgerObservation {
 		r.Source, r.State, r.Fingerprint = "", "", nil
+		if r.Kind != LedgerAcknowledge {
+			r.Dirty, r.DiffHash = false, ""
+		}
+	}
+	if r.Kind == LedgerAcknowledge && r.Commit != "" {
+		// A client-supplied commit is trusted for the commit only; the tree state is ambit's.
 		r.Dirty, r.DiffHash = false, ""
 	}
 	if r.Kind != LedgerMerge {
 		r.ObservationIDs, r.Branch = nil, ""
+	}
+	if r.Kind == LedgerAcknowledge && r.Commit == "" {
+		// An acknowledgement covers staleness as of the commit it was made at.
+		st := takeStamp(idx.Dir)
+		r.Commit, r.Dirty, r.DiffHash = st.Commit, st.Dirty, st.DiffHash
 	}
 	if r.Commit != "" {
 		full, err := resolveCommit(idx.Dir, r.Commit)
@@ -242,6 +253,15 @@ func (idx *Index) appendLedgerLocked(r LedgerRecord) (LedgerRecord, error) {
 			return r, err
 		}
 		r.CommitRange = &CommitRange{Base: base, Head: head}
+	}
+	if r.Kind == LedgerClaim {
+		for i, p := range r.Paths {
+			clean, err := cleanRelPath("claim paths", p)
+			if err != nil || clean == "" || strings.ContainsAny(clean, "*?[]{}") {
+				return r, fmt.Errorf("%w: claim path %q must be an exact repo-relative path (no globs, nothing absolute or escaping the repo)", ErrLedger, p)
+			}
+			r.Paths[i] = clean
+		}
 	}
 	if r.Kind == LedgerChangeNote {
 		// Notes name exact repo paths only: no globs, nothing absolute, nothing escaping the

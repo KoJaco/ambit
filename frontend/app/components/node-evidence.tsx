@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
-import { getLedger, type LedgerRecord, type LedgerSummary } from "../api";
-import { VERIFY_LABEL, evidenceSummary } from "../evidence";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { getLedger, getReadiness, postLedger, type LedgerRecord, type LedgerSummary, type Readiness, type ReadinessLine } from "../api";
+import { LINE_STATE_LABEL, VERIFY_LABEL, canAcknowledge, evidenceSummary, lineAgeNote, lineTitle, observedLines } from "../evidence";
+import { sheetButtonClass } from "./method-sheet";
 
 // Hook: the node's ledger summary and records, refetched when `version` changes.
 export function useNodeLedger(nodeId: string, version: number) {
@@ -21,15 +22,141 @@ export function useNodeLedger(nodeId: string, version: number) {
     return { data, error };
 }
 
+// Hook: the node's readiness (evidence lines with commit and staleness), refetched when `version` changes.
+export function useNodeReadiness(nodeId: string, version: number) {
+    const [data, setData] = useState<Readiness | null>(null);
+    const [error, setError] = useState("");
+    useEffect(() => {
+        const ac = new AbortController();
+        getReadiness(nodeId, ac.signal)
+            .then((d) => {
+                setData(d);
+                setError("");
+            })
+            .catch((err) => {
+                if (!ac.signal.aborted) setError(err instanceof Error ? err.message : "could not load readiness");
+            });
+        return () => ac.abort();
+    }, [nodeId, version]);
+    return { data, error };
+}
+
+const lineStateClass = (state: ReadinessLine["state"], stale?: boolean) =>
+    state === "fail" ? "text-destructive" : stale ? "text-destructive" : state === "pass" ? "" : "text-muted-foreground italic";
+
+// One observed piece of evidence: what, its state in words, when it was taken and whether the
+// code has changed since. Stale lines can be acknowledged with a reason; a failure cannot.
+function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowledged: () => void }) {
+    const [open, setOpen] = useState(false);
+    const [reason, setReason] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+    const [done, setDone] = useState(false);
+    const inputRef = useRef<HTMLInputElement>(null);
+    const openRef = useRef<HTMLButtonElement>(null);
+    const rowRef = useRef<HTMLLIElement>(null);
+    const note = lineAgeNote(line);
+    useEffect(() => {
+        if (open) inputRef.current?.focus();
+    }, [open]);
+    function close(returnFocus: boolean) {
+        setOpen(false);
+        if (returnFocus) requestAnimationFrame(() => openRef.current?.focus());
+    }
+    async function acknowledge(e: FormEvent) {
+        e.preventDefault();
+        if (!reason.trim()) return;
+        setBusy(true);
+        setErr("");
+        try {
+            await postLedger({ kind: "acknowledge", ref: line.record_id ?? "", reason: reason.trim(), by: "ui" });
+            setOpen(false);
+            setReason("");
+            setDone(true);
+            onAcknowledged();
+            requestAnimationFrame(() => rowRef.current?.focus());
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : "could not acknowledge");
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <li ref={rowRef} tabIndex={-1} className="break-words text-xs outline-none focus-visible:outline-2 focus-visible:outline-ring">
+            <span className="font-medium">{lineTitle(line)}</span>:{" "}
+            <span className={lineStateClass(line.state, line.stale)}>{LINE_STATE_LABEL[line.state]}</span>
+            {line.stale ? <span className="ml-1 rounded-full border border-destructive px-1.5 text-destructive">stale</span> : null}
+            {note ? <span className="block text-muted-foreground">{note}</span> : null}
+            {line.reason ? <span className="block text-muted-foreground">{line.reason}</span> : null}
+            <span role="status" className="block text-muted-foreground">{done ? "Acknowledged. The warning stays hidden until the code in scope changes again." : ""}</span>
+            {canAcknowledge(line) ? (
+                open ? (
+                    <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => void acknowledge(e)} onKeyDown={(e) => e.key === "Escape" && close(true)}>
+                        <label className="text-muted-foreground">
+                            Why is this still fine?
+                            <input
+                                ref={inputRef}
+                                className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1 focus-visible:outline-2 focus-visible:outline-ring"
+                                value={reason}
+                                onChange={(e) => setReason(e.target.value)}
+                                maxLength={500}
+                                required
+                            />
+                        </label>
+                        <span className="flex gap-2">
+                            <button type="submit" className={sheetButtonClass} disabled={busy || !reason.trim()}>
+                                Acknowledge
+                            </button>
+                            <button type="button" className={sheetButtonClass} disabled={busy} onClick={() => close(true)}>
+                                Cancel
+                            </button>
+                        </span>
+                        {err ? <span role="alert" className="text-destructive">{err}</span> : null}
+                    </form>
+                ) : (
+                    <button ref={openRef} type="button" aria-label={`Acknowledge stale ${lineTitle(line)}`} className={`${sheetButtonClass} mt-1`} onClick={() => setOpen(true)}>
+                        Acknowledge
+                    </button>
+                )
+            ) : null}
+        </li>
+    );
+}
+
 // What the ledger says about a node: review, verify state per command, open findings and decisions,
 // then the record timeline. Read-only; acting on items happens in the Inbox.
-export function NodeEvidence({ summary, records, error }: { summary?: LedgerSummary; records: LedgerRecord[]; error?: string }) {
+export function NodeEvidence({
+    summary,
+    records,
+    error,
+    readiness,
+    readinessError,
+    onChanged,
+}: {
+    summary?: LedgerSummary;
+    records: LedgerRecord[];
+    error?: string;
+    readiness?: Readiness | null;
+    readinessError?: string;
+    onChanged?: () => void;
+}) {
     if (error) return <p role="alert" className="text-xs text-destructive">{error}</p>;
     if (!summary) return <p className="text-xs text-muted-foreground">Loading evidence</p>;
     const verifyClass = summary.verify_state === "pass" ? "" : summary.verify_state === "fail" ? "text-destructive" : "text-muted-foreground italic";
     return (
         <div className="flex flex-col gap-3 text-sm">
-            <p className={`text-xs ${verifyClass}`}>{VERIFY_LABEL[summary.verify_state]}</p>
+            {readiness ? null : <p className={`text-xs ${verifyClass}`}>{VERIFY_LABEL[summary.verify_state]}</p>}
+            {readinessError ? <p role="alert" className="text-xs text-destructive">{readinessError}</p> : null}
+            {readiness && readiness.done_blockers.length > 0 ? (
+                <div role="status" className="text-xs">
+                    <p className="font-medium">Done would be refused:</p>
+                    <ul className="list-disc pl-4 text-muted-foreground">
+                        {readiness.done_blockers.map((b) => (
+                            <li key={b} className="break-words">{b}</li>
+                        ))}
+                    </ul>
+                </div>
+            ) : null}
             {summary.text_stale && summary.text_stale.length > 0 ? (
                 <p role="status" className="text-xs font-medium text-destructive">
                     This node&apos;s text disagrees with the design (ledger {summary.text_stale.join(", ")}). Update its spec or contract.
@@ -49,24 +176,24 @@ export function NodeEvidence({ summary, records, error }: { summary?: LedgerSumm
                     <span className="font-medium">[decision]</span> {d.question}
                 </p>
             ))}
-            {summary.latest_verify.length > 0 ? (
-                <ul className="text-xs text-muted-foreground">
-                    {summary.latest_verify.map((v) => (
-                        <li key={v.command} className="break-words">
-                            <code>{v.command}</code>: {v.result}
-                        </li>
-                    ))}
-                </ul>
-            ) : null}
-            {summary.edge_proofs && summary.edge_proofs.length > 0 ? (
-                <ul className="text-xs text-muted-foreground">
-                    {summary.edge_proofs.map((p) => (
-                        <li key={p.id} className="break-words">
-                            Edge {p.from} depends on this: {p.result}
-                            {p.commit ? ` at ${p.commit.slice(0, 7)}` : ""}
-                        </li>
-                    ))}
-                </ul>
+            {readiness ? (
+                <>
+                    <ul aria-label="Observed evidence" className="flex flex-col gap-1.5">
+                        {observedLines(readiness).map((l) => (
+                            <ReadinessRow key={`${l.kind}:${l.name ?? ""}`} line={l} onAcknowledged={() => onChanged?.()} />
+                        ))}
+                    </ul>
+                    {readiness.warnings.length > 0 ? (
+                        <ul className="text-xs text-muted-foreground">
+                            {readiness.warnings.map((w) => (
+                                <li key={w} className="break-words">{w}</li>
+                            ))}
+                        </ul>
+                    ) : null}
+                    <p className="text-xs text-muted-foreground">
+                        Finish status for an agent: {readiness.may_set.finish_status || "none (report to the architect)"}. This lists evidence; it does not approve the node.
+                    </p>
+                </>
             ) : null}
             {records.length > 0 ? (
                 <details className="text-xs">

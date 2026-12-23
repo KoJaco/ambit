@@ -79,13 +79,13 @@ node's brief or ledger.
 
 ## Change notes and shared files
 
-`check_done` reports a changed file outside the node's scope as before, with two additions: if a
+A scope observation (`ambit ledger observe --source scope`) reports a changed file outside the node's scope, with two additions: if a
 `change_note` serving the node names the path, and the path is owned by a node with `shared: true`
 or by no node, the file is allowed and reported as a warning naming the note; and if the path is
 owned by a shared node, the problem says to record a change note. A note never covers a file another
 non-shared node owns. Note paths are exact repo-relative files (no globs, no `..`, nothing absolute,
 nothing under `.arch/`; `./x` is stored as `x`). Notes are not tied to a branch or commit and do not
-expire, and `check_done` is advisory (it is not part of the done gate).
+expire, and a scope observation is evidence, not part of the done gate. When a note covers an edit the observation passes and its `reason` names the note.
 
 ## Completion gate
 
