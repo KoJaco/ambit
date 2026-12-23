@@ -6,6 +6,7 @@ import { containingLevelHref } from "../method-ui";
 import { searchNodes } from "../node-search";
 import { Notice } from "./notice";
 import { Sheet, sheetCardClass } from "./sheet";
+import { NodeRow, type NodeLike } from "./sheet-ui";
 
 const inputClass = "w-full rounded-[10px] border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
@@ -16,7 +17,7 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
     const listId = useId();
     const closeRef = useRef<HTMLButtonElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
-    const [nodes, setNodes] = useState<{ id: string; name: string }[] | null>(null);
+    const [nodes, setNodes] = useState<NodeLike[] | null>(null);
     const [query, setQuery] = useState("");
     const [error, setError] = useState("");
     const hits = useMemo(() => searchNodes(nodes ?? [], query), [nodes, query]);
@@ -46,13 +47,12 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
 
     return (
         <Sheet title="Find a node" initialFocusRef={inputRef} closeLabel="Close node search" closeRef={closeRef} onClose={onClose} returnFocusRef={returnFocusRef}>
-            <label htmlFor={inputId} className="text-sm text-muted-foreground">
-                Search by name or id
-            </label>
             <input
                 id={inputId}
                 ref={inputRef}
-                className={`${inputClass} mt-1`}
+                className={inputClass}
+                placeholder="Search by name or id"
+                aria-label="Search by name or id"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -75,7 +75,7 @@ export function NodeSearchSheet({ onClose, returnFocusRef }: { onClose: () => vo
                 {hits.map((h) => (
                     <li key={h.id}>
                         <button type="button" className={`${sheetCardClass} w-full p-3 text-left text-sm hover:bg-card focus-visible:outline-2 focus-visible:outline-ring`} onClick={() => void open(h.id)}>
-                            <span className="font-medium">{h.name}</span> <code className="font-mono text-xs text-muted-foreground">{h.id}</code>
+                            <NodeRow node={h} />
                         </button>
                     </li>
                 ))}

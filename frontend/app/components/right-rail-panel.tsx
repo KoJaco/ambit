@@ -64,11 +64,14 @@ export function PanelHeaderActions({
     closeLabel = "Close panel",
     floating = false,
     hideClose = false,
+    hideToggle = false,
 }: {
     onClose?: () => void;
     closeLabel?: string;
     floating?: boolean;
     hideClose?: boolean;
+    // The theme toggle lives in the app bar; a panel can leave it out.
+    hideToggle?: boolean;
 }) {
     useEffect(() => registerRailPanel("toggles"), []);
     return (
@@ -78,7 +81,7 @@ export function PanelHeaderActions({
                 floating && "absolute top-4 right-4 z-10",
             )}
         >
-            <ModeToggle />
+            {hideToggle ? null : <ModeToggle />}
             {onClose && !hideClose ? (
                 <Tooltip label={closeLabel}>
                     <button

@@ -8,7 +8,7 @@ import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
 import { Collapsible } from "./collapsible";
 import { filterByIdOrName, groupNodesByType } from "../node-groups";
-import { nodeGlyphClass, resolveIconComponent, resolveNodeColor } from "../node-presentation";
+import { NodeRow } from "./sheet-ui";
 import { PartsPanel } from "./parts-panel";
 import { partSelection } from "../part-selection";
 import { filterRoots } from "../parts-scope";
@@ -263,17 +263,14 @@ export function Sidebar({
                         <NodeLinks items={visibleRoots} currentId={nodeId} />
                     </section>
                     {nodeId || relationshipId ? (
-                        <section>
-                            <h2 className="mb-1 text-xs uppercase tracking-wide text-foreground/60">
-                                {current?.name ?? nodeId}
-                            </h2>
+                        <section aria-label={current?.name ?? nodeId}>
                             <NodeLinks items={children} currentId={nodeId} />
                         </section>
                     ) : null}
                 </div>
             )}
             {collapsed || tab === "parts" ? null : (
-                <div className="shrink-0 border-t border-border px-3 py-2.5">
+                <div className="shrink-0 px-3 pt-1 pb-3">
                     <Collapsible open={creating} id={creatorId}>
                         <form
                             className="flex flex-col gap-2 pb-2.5"
@@ -343,7 +340,7 @@ export function Sidebar({
                         type="button"
                         aria-expanded={creating}
                         aria-controls={creatorId}
-                        className="flex min-h-8 w-full items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm font-medium hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[10px] bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         onClick={() => (creating ? closeCreator() : openCreator())}
                     >
                         <Plus className="size-4" aria-hidden />
@@ -379,8 +376,7 @@ function NodeLinks({ items: all, currentId }: { items: Summary[]; currentId?: st
                     </h3>
                     <ul className="flex flex-col gap-1">
                         {group.items.map((item) => {
-                            const Icon = resolveIconComponent(item.icon);
-                            const current = item.id === currentId;
+                                            const current = item.id === currentId;
                             return (
                                 <li key={item.id}>
                                     <Link
@@ -391,15 +387,7 @@ function NodeLinks({ items: all, currentId }: { items: Summary[]; currentId?: st
                                             current ? "border-primary bg-accent ring-1 ring-primary" : "border-border",
                                         )}
                                     >
-                                        <span
-                                            className={nodeGlyphClass(resolveNodeColor(item.type, item.color))}
-                                            style={{ width: "1.5rem", height: "1.5rem", borderRadius: "0.375rem" }}
-                                            aria-hidden
-                                        >
-                                            <Icon className="size-3.5" strokeWidth={2} />
-                                        </span>
-                                        <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">{item.id}</span>
+                                        <NodeRow node={item} className="flex-1" />
                                     </Link>
                                 </li>
                             );

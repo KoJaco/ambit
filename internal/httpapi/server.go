@@ -72,6 +72,7 @@ func apiRoutes(idx *core.Index, h *hub) []route {
 		{"GET /method", getMethod(idx)},
 		{"GET /methods", getMethods(idx)},
 		{"PUT /method", putMethod(idx)},
+		{"PUT /method/lint", putMethodLint(idx)},
 		{"GET /stage", getStage(idx)},
 		{"PUT /stage", putStage(idx)},
 		{"GET /check-model", getCheckModel(idx)},

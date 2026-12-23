@@ -23,8 +23,12 @@ type GateState struct {
 
 // BuildItem is one buildable node in a build order.
 type BuildItem struct {
-	ID     NodeID `json:"id"`
-	Name   string `json:"name"`
+	ID   NodeID `json:"id"`
+	Name string `json:"name"`
+	// Type, Icon and Color are the node's presentation, so a client draws the same glyph the canvas does.
+	Type   string `json:"type,omitempty"`
+	Icon   string `json:"icon,omitempty"`
+	Color  string `json:"color,omitempty"`
 	Status Status `json:"status"`
 	// Done is true when the node counts as done (a container is done when its children are).
 	Done bool `json:"done"`
@@ -275,7 +279,7 @@ func (idx *Index) buildOrderLocked(scope NodeID) (BuildOrderResult, error) {
 		}
 		wave[b] = w
 		n := idx.Nodes[b]
-		item := BuildItem{ID: b, Name: n.Name, Status: n.Status, Done: finished(b), ContractChanged: idx.contractChangedLocked(n), Wave: w, DependsOn: []NodeID{}, BlockedBy: []NodeID{}}
+		item := BuildItem{ID: b, Name: n.Name, Type: n.Type, Icon: n.Icon, Color: n.Color, Status: n.Status, Done: finished(b), ContractChanged: idx.contractChangedLocked(n), Wave: w, DependsOn: []NodeID{}, BlockedBy: []NodeID{}}
 		for _, d := range sortByPos(n.DependsOn, pos) {
 			item.DependsOn = append(item.DependsOn, d)
 		}

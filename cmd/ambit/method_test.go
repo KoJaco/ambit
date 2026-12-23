@@ -541,3 +541,25 @@ func TestConfigDonePolicy(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+func TestConfigLintSetAndReset(t *testing.T) {
+	dir := initDir(t, "--no-mcp")
+	var out, errw bytes.Buffer
+	if code := cmdConfig(dir, []string{"lint", "orphan-node", "enforced"}, &out, &errw); code != 0 {
+		t.Fatal(errw.String())
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, ".arch", "config.json"))
+	if !strings.Contains(string(data), "orphan-node") {
+		t.Fatalf("%s", data)
+	}
+	if code := cmdConfig(dir, []string{"lint", "orphan-node", "reset"}, &out, &errw); code != 0 {
+		t.Fatal(errw.String())
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, ".arch", "config.json"))
+	if strings.Contains(string(data), "orphan-node") {
+		t.Fatalf("not reset: %s", data)
+	}
+	if code := cmdConfig(dir, []string{"lint", "nope", "off"}, &out, &errw); code != 1 {
+		t.Fatal("unknown rule accepted")
+	}
+}

@@ -224,6 +224,7 @@ are not stage-gated. There is no auth beyond the loopback bind.
 - `GET /methods` — `{methods: [{id, name, description, source, shadows_builtin?, stages?:
   [id], active}]}`: built-ins in fixed order, then user methods by id.
 - `PUT /method` — body `{id}`. Selects the method (policy only, no model data changes).
+- `PUT /method/lint` — body `{rule, severity}` (`off|advisory|enforced`; empty severity resets to the method's own). Writes `method_overrides.lint` in `config.json` and returns the method. `GET /method` rules carry `severity` and `base_severity`. CLI: `ambit config lint <rule> off|advisory|enforced|reset`.
   Returns `{method, stage, previous_stage?, stage_reset?}`; `stage_reset: true` when the
   old stage was invalid in the new method and was reset to its initial stage (or cleared).
   Unknown id is 400 `unknown_method`.

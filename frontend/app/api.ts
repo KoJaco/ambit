@@ -466,6 +466,9 @@ export type GateState = {
 export type BuildItem = {
     id: string;
     name: string;
+    type?: string;
+    icon?: string;
+    color?: string;
     status: string;
     done: boolean;
     wave: number;
@@ -835,6 +838,8 @@ export type LintSeverity = "off" | "advisory" | "enforced";
 export type MethodRule = {
     id: string;
     severity: LintSeverity;
+    // The method's own setting; differs from `severity` when the project overrides it.
+    base_severity?: LintSeverity;
     params?: Record<string, unknown>;
 };
 export type MethodDetail = {
@@ -917,6 +922,18 @@ export function putMethod(id: string): Promise<PutMethodResult> {
         method: "PUT",
         headers: jsonHeaders,
         body: JSON.stringify({ id }),
+    });
+}
+
+// Sets one lint rule's severity for this project; "" resets it to the method's own setting.
+export function putMethodLint(
+    rule: string,
+    severity: LintSeverity | "",
+): Promise<MethodDetail> {
+    return send("/method/lint", {
+        method: "PUT",
+        headers: jsonHeaders,
+        body: JSON.stringify({ rule, severity }),
     });
 }
 

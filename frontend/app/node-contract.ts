@@ -341,10 +341,10 @@ export function dependsOptions(nodes: DependsOption[] | null | undefined, selfId
 // Walks the level tree (there is no flat node list endpoint) and returns every node, containers
 // included. `children(id)` returns a node's direct children; undefined means the root level.
 export async function collectNodes(
-    children: (parent: string | undefined) => Promise<{ id: string; name: string; child_count?: number }[]>,
+    children: (parent: string | undefined) => Promise<{ id: string; name: string; type?: string; icon?: string; color?: string; child_count?: number }[]>,
     limit = 500,
-): Promise<DependsOption[]> {
-    const out = new Map<string, string>();
+): Promise<(DependsOption & { type?: string; icon?: string; color?: string })[]> {
+    const out = new Map<string, DependsOption & { type?: string; icon?: string; color?: string }>();
     let queue: (string | undefined)[] = [undefined];
     while (queue.length > 0 && out.size < limit) {
         const level = await Promise.all(queue.map((parent) => children(parent).catch(() => [])));
@@ -352,13 +352,13 @@ export async function collectNodes(
         for (const list of level) {
             for (const c of list) {
                 if (out.has(c.id)) continue;
-                out.set(c.id, c.name);
+                out.set(c.id, { id: c.id, name: c.name, type: c.type, icon: c.icon, color: c.color });
                 if ((c.child_count ?? 0) > 0) next.push(c.id);
             }
         }
         queue = next;
     }
-    return [...out].map(([id, name]) => ({ id, name }));
+    return [...out.values()];
 }
 
 export function toggleDependency(current: string[] | undefined, id: string, selfId: string): string[] {
