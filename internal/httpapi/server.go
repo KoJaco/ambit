@@ -29,6 +29,7 @@ func apiRoutes(idx *core.Index, h *hub) []route {
 		{"GET /levels/relationships/{id}", getRelationshipLevel(idx)},
 		{"GET /levels/{nodeId}", getChildLevel(idx)},
 		{"GET /nodes/{id}", getNode(idx)},
+		{"GET /nodes/{id}/readiness", getReadiness(idx)},
 		{"POST /nodes", postNode(idx)},
 		{"PATCH /nodes/{id}", patchNode(idx)},
 		{"DELETE /nodes/{id}", deleteNode(idx)},

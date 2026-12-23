@@ -43,7 +43,7 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 		if err != nil {
 			return rec, err
 		}
-		viol, probs, _, err := idx.scopeViolations(opts.NodeID, files)
+		viol, probs, warns, err := idx.scopeViolations(opts.NodeID, files)
 		if err != nil {
 			return rec, err
 		}
@@ -60,7 +60,8 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 		case len(viol) > 0:
 			rec.State, rec.Reason = CheckFail, joinReasons(probs)
 		default:
-			rec.State = CheckPass
+			// Edits a change note covers are allowed; the observation says so.
+			rec.State, rec.Reason = CheckPass, joinReasons(warns)
 		}
 	case ObsDeliverables:
 		rep, err := CheckDeliverables(idx, DeliverablesOptions{Root: opts.Root, FilesDir: opts.FilesDir, NodeID: opts.NodeID})
@@ -72,6 +73,10 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 		idx.mu.Lock()
 		n := idx.Nodes[opts.NodeID]
 		noGlobs := n != nil && len(n.Implementation) == 0 && len(n.Scope) == 0
+		var deliverables []string
+		if n != nil {
+			deliverables = cloneStrings(n.Deliverables)
+		}
 		idx.mu.Unlock()
 		if noGlobs {
 			rec.State, rec.Reason = CheckNotConfigured, "the node has no implementation or scope globs: nothing was checked"
@@ -81,11 +86,19 @@ func (idx *Index) Observe(opts ObserveOptions) (LedgerRecord, error) {
 		if err != nil {
 			return rec, err
 		}
-		if rep.Findings() == 0 {
+		// A glob that names a declared deliverable which does not exist yet is not an unmatched
+		// glob: the deliverables observation reports the missing file.
+		unmatched := 0
+		for _, u := range rep.Unmatched {
+			if !globNamedByDeliverable(u.Glob, deliverables) {
+				unmatched++
+			}
+		}
+		if len(rep.Unowned)+unmatched+len(rep.Overlaps) == 0 {
 			rec.State = CheckPass
 		} else {
 			rec.State = CheckFail
-			rec.Reason = fmt.Sprintf("%d unowned, %d unmatched globs, %d overlapping", len(rep.Unowned), len(rep.Unmatched), len(rep.Overlaps))
+			rec.Reason = fmt.Sprintf("%d unowned, %d unmatched globs, %d overlapping", len(rep.Unowned), unmatched, len(rep.Overlaps))
 		}
 	default:
 		return rec, fmt.Errorf("%w: observe source must be scope, deliverables or drift", ErrLedger)

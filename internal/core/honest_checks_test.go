@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 )
 
@@ -74,76 +73,6 @@ func TestCheckDependentsVacuousCases(t *testing.T) {
 	}
 }
 
-func checkNamed(rep DoneReport, name string) string {
-	for _, c := range rep.Checks {
-		if c.Name == name {
-			return c.State
-		}
-	}
-	return ""
-}
-
-func TestCheckDoneStateNeverPassWithoutVerifyEvidence(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	idx = reopen(t, dir)
-
-	// No changes at all: scope checked nothing, and the unmatched glob is a problem.
-	rep, err := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rep.State == CheckPass || checkNamed(rep, "scope") != CheckNotConfigured {
-		t.Fatalf("zero files: %+v", rep)
-	}
-
-	// In-scope change, no verify commands: still not pass.
-	writeFile(t, filepath.Join(wt, "src", "api", "main.go"), "package api\n")
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if rep.State == CheckPass || checkNamed(rep, "verify") != CheckNotConfigured || !rep.Pass {
-		t.Fatalf("no verify commands: %+v", rep)
-	}
-
-	// Out-of-scope change fails.
-	writeFile(t, filepath.Join(wt, "elsewhere.txt"), "x")
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if rep.State != CheckFail || rep.Pass {
-		t.Fatalf("out of scope: %+v", rep)
-	}
-}
-
-func TestCheckDoneVerifyOptIn(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}, Verify: []string{"true"}})
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	idx = reopen(t, dir)
-	writeFile(t, filepath.Join(wt, "src", "api", "main.go"), "package api\n")
-
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if rep.State != CheckNotRun || checkNamed(rep, "verify") != CheckNotRun {
-		t.Fatalf("verify not run: %+v", rep)
-	}
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api", RunVerify: true})
-	if rep.State != CheckPass {
-		t.Fatalf("verify ran and passed: %+v", rep)
-	}
-}
-
-func TestCheckDoneOnTrunkIsNotConfigured(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}, Verify: []string{"true"}})
-	writeFile(t, filepath.Join(dir, "src", "api", "main.go"), "package api\n")
-	gitCmd(t, dir, "add", "-A")
-	gitCmd(t, dir, "commit", "-m", "work")
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, NodeID: "api", RunVerify: true})
-	if rep.State == CheckPass || checkNamed(rep, "scope") != CheckNotConfigured {
-		t.Fatalf("committed work on trunk must not read as pass: %+v", rep)
-	}
-}
-
 func TestLintVerifyRunnableFlagsMissingTool(t *testing.T) {
 	idx, _ := lintIdx(t, "advisory", RuleVerifyRunnable)
 	mustCreate(t, idx, CreateInput{ID: "db", Name: "DB", Type: "service", Verify: []string{"goose-nonexistent-tool up", "true"}})
@@ -189,45 +118,6 @@ func TestCheckDependentsFailureWinsOverSkips(t *testing.T) {
 	rep, _ := CheckDependents(context.Background(), idx, VerifyOptions{Root: dir, NodeID: "base"})
 	if rep.State != CheckFail || rep.Pass {
 		t.Fatalf("%+v", rep)
-	}
-}
-
-func TestCheckDoneVerifyFailureFailsState(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}, Verify: []string{"false"}})
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	idx = reopen(t, dir)
-	writeFile(t, filepath.Join(wt, "src", "api", "main.go"), "package api\n")
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api", RunVerify: true})
-	if rep.State != CheckFail || rep.Pass || checkNamed(rep, "verify") != CheckFail {
-		t.Fatalf("%+v", rep)
-	}
-}
-
-func TestCheckDoneFeatureBranchScopeIsReal(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	idx = reopen(t, dir)
-	writeFile(t, filepath.Join(wt, "src", "api", "main.go"), "package api\n")
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if checkNamed(rep, "scope") != CheckPass {
-		t.Fatalf("uncommitted work on a feature branch is checked: %+v", rep)
-	}
-}
-
-func TestCheckDoneUnrelatedHistoryIsNotConfigured(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
-	gitCmd(t, dir, "checkout", "--orphan", "island")
-	writeFile(t, filepath.Join(dir, "src", "api", "main.go"), "package api\n")
-	gitCmd(t, dir, "add", "-A")
-	gitCmd(t, dir, "commit", "-m", "island")
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, NodeID: "api"})
-	if checkNamed(rep, "scope") == CheckPass {
-		t.Fatalf("no shared history with trunk must not read as pass: %+v", rep)
 	}
 }
 

@@ -404,7 +404,7 @@ func TestBriefProjectRulesInterfacesAndContract(t *testing.T) {
 	if strings.Contains(web, "api/**") {
 		t.Fatalf("sibling implementation leaked:\n%s", web)
 	}
-	if !strings.HasSuffix(strings.TrimSpace(api), BriefClosing) || !strings.Contains(api, "check_drift") || !strings.Contains(api, "update_node_status") {
+	if !strings.HasSuffix(strings.TrimSpace(api), BriefClosing) || !strings.Contains(api, "get_readiness") || !strings.Contains(api, "update_node_status") {
 		t.Fatalf("closing line missing:\n%s", api)
 	}
 	// Section order.

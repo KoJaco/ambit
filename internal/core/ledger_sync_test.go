@@ -79,35 +79,6 @@ func TestEdgeProofRecordedPerDependent(t *testing.T) {
 	}
 }
 
-func TestCheckDoneChangeNoteAllowsSharedManifest(t *testing.T) {
-	idx, dir := planRepo(t)
-	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
-	mustCreate(t, idx, CreateInput{ID: "deps", Name: "Deps", Type: "service", Implementation: []string{"go.mod"}, NodeExtras: NodeExtras{Shared: true}})
-	wt := filepath.Join(t.TempDir(), "wt")
-	gitCmd(t, dir, "worktree", "add", "-b", "feat", wt)
-	idx = reopen(t, dir)
-	writeFile(t, filepath.Join(wt, "src", "api", "main.go"), "package api\n")
-	writeFile(t, filepath.Join(wt, "go.mod"), "module x\n")
-
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if rep.Pass || !strings.Contains(strings.Join(rep.Problems, "\n"), "shared node deps") || !strings.Contains(strings.Join(rep.Problems, "\n"), "change note") {
-		t.Fatalf("shared manifest edit needs a change note: %+v", rep.Problems)
-	}
-	if _, err := idx.AppendLedger(LedgerRecord{Kind: LedgerChangeNote, Paths: []string{"go.mod"}, Reason: "new dependency for the api", Serves: []NodeID{"api"}, By: "agent"}); err != nil {
-		t.Fatal(err)
-	}
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if !rep.Pass || !strings.Contains(strings.Join(rep.Warnings, "\n"), "covered by change note") {
-		t.Fatalf("a covering change note allows it and is reported: %+v", rep)
-	}
-	// An unrelated stray file is still a violation.
-	writeFile(t, filepath.Join(wt, "stray.txt"), "x")
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	if rep.Pass {
-		t.Fatalf("%+v", rep)
-	}
-}
-
 func TestChangeNotesAreExactPathsForPlumbingOnly(t *testing.T) {
 	idx, dir := planRepo(t)
 	mustCreate(t, idx, CreateInput{ID: "api", Name: "API", Type: "service", Implementation: []string{"src/api/**"}})
@@ -127,18 +98,18 @@ func TestChangeNotesAreExactPathsForPlumbingOnly(t *testing.T) {
 	idx = reopen(t, dir)
 	writeFile(t, filepath.Join(wt, "go.mod"), "module x\n")
 	writeFile(t, filepath.Join(wt, "src", "web", "main.go"), "package web\n")
-	rep, _ := CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "api"})
-	problems := strings.Join(rep.Problems, "\n")
-	if strings.Contains(problems, "go.mod") {
-		t.Fatalf("a shared manifest named in a note is allowed: %v", rep.Problems)
+	obs := observeScope(t, idx, dir, wt, "api", "")
+	problems := obs.Reason
+	if strings.Contains(problems, "go.mod is outside") {
+		t.Fatalf("a shared manifest named in a note is allowed: %v", problems)
 	}
 	if !strings.Contains(problems, "src/web/main.go") {
-		t.Fatalf("a note must not let a node edit another node's files: %v", rep.Problems)
+		t.Fatalf("a note must not let a node edit another node's files: %v", problems)
 	}
 	// A note that serves another node does not apply.
-	rep, _ = CheckDone(idx, DoneOptions{Root: dir, FilesDir: wt, NodeID: "web"})
-	if !strings.Contains(strings.Join(rep.Problems, "\n"), "go.mod") {
-		t.Fatalf("notes are per served node: %v", rep.Problems)
+	obs = observeScope(t, idx, dir, wt, "web", "")
+	if !strings.Contains(obs.Reason, "go.mod") {
+		t.Fatalf("notes are per served node: %v", obs.Reason)
 	}
 }
 

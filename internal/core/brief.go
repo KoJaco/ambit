@@ -11,7 +11,7 @@ import (
 const siblingSpecCap = 1200
 
 // BriefClosing is the last line of every brief.
-const BriefClosing = "When you are done, call check_done with your node_id (add worktree if you work in a git worktree): it checks the files changed on your branch against your scope, runs check_drift for your node and flags interface changes in one pass. Then call update_node_status for your node. Drift only sees files git can see, so gitignored files are invisible to it. " + SubagentGuidance
+const BriefClosing = "When you are done, record your evidence, then read it back. Run run_verify for your node (and check_dependents for the nodes that depend on it), check_deliverables, and `ambit ledger observe --node <id> --source scope` (and `--source drift`) from your checkout; commit with the Ambit-Node trailer (the hook adds it). Then call get_readiness with your node_id (add worktree if you work in a git worktree): it lists what was observed, at which commit, what is missing or stale, and what you may set. It is evidence for the architect, not approval. Then call update_node_status for your node. Drift only sees files git can see, so gitignored files are invisible to it. " + SubagentGuidance
 
 // SubagentGuidance is the delegation rule that ends every brief and is repeated in the MCP
 // tool docs: a subagent that implements a node gets the read-only tools only, and the parent
@@ -469,11 +469,11 @@ func riskReviewLine(m *Method, n *Node) string {
 	}
 	switch {
 	case n.Risk == RiskHigh:
-		return "risk is high, so you finish at needs_review (check_done reports finish_status needs_review), never done; the architect marks it done after review."
+		return "risk is high, so you finish at needs_review (get_readiness reports may_set.finish_status needs_review), never done; the architect marks it done after review."
 	case reviewRequiredFor(m, n):
 		return fmt.Sprintf("risk is %s and review is required, so you finish at needs_review, never done.", risk)
 	}
-	return fmt.Sprintf("risk is %s and no review is required, so once check_done passes you may set the status check_done reports.", risk)
+	return fmt.Sprintf("risk is %s and no review is required, so once get_readiness shows your evidence you may set the status it reports as may_set.finish_status.", risk)
 }
 
 // writeBuildPlan lists the optional build-planning fields: deliverables, references,

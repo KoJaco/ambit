@@ -180,20 +180,6 @@ func (e *toolEnv) handleListProposals(_ context.Context, _ *sdkmcp.CallToolReque
 	return nil, listProposalsOut{Proposals: list}, nil
 }
 
-type checkDoneIn struct {
-	NodeID   string `json:"node_id" jsonschema:"the node you were assigned"`
-	Worktree string `json:"worktree,omitempty" jsonschema:"path of the git worktree you work in; omit when you work in the main checkout"`
-	Base     string `json:"base,omitempty" jsonschema:"git ref your branch started from; default is the merge-base with main or master"`
-}
-
-func (e *toolEnv) handleCheckDone(_ context.Context, _ *sdkmcp.CallToolRequest, in checkDoneIn) (*sdkmcp.CallToolResult, core.DoneReport, error) {
-	rep, err := core.CheckDone(e.idx, core.DoneOptions{Root: e.dir, FilesDir: in.Worktree, NodeID: core.NodeID(in.NodeID), Base: in.Base})
-	if err != nil {
-		return nil, core.DoneReport{}, err
-	}
-	return nil, rep, nil
-}
-
 type getProposalIn struct {
 	ProposalID string `json:"proposal_id" jsonschema:"id returned when the proposal was staged"`
 }
