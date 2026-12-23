@@ -192,11 +192,12 @@ func driftLocked(idx *Index, files []string, only NodeID, part string) (DriftRep
 		return report, err
 	}
 	ignore := append(append([]string(nil), DefaultDriftIgnore...), idx.DriftIgnore...)
-	var kept []string
+	var kept, existing []string
 	for _, path := range files {
 		if path == ".arch" || strings.HasPrefix(path, ".arch/") {
 			continue
 		}
+		existing = append(existing, path)
 		skip, err := matchGlobs(ignore, path)
 		if err != nil {
 			return report, fmt.Errorf("drift_ignore: %w", err)
@@ -250,7 +251,9 @@ func driftLocked(idx *Index, files []string, only NodeID, part string) (DriftRep
 					continue
 				}
 				hit := false
-				for _, path := range files {
+				// drift_ignore only hides unowned files; a glob that names an ignored
+				// file still matches it.
+				for _, path := range existing {
 					ok, err := matchGlobs([]string{g}, path)
 					if err != nil {
 						return report, fmt.Errorf("node %s: %s: %w", id, f.name, err)

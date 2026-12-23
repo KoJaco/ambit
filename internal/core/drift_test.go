@@ -259,3 +259,27 @@ func TestAddDriftIgnore(t *testing.T) {
 		t.Fatal("invalid glob accepted")
 	}
 }
+
+// A glob that names a file drift_ignore hides must still count as matching it.
+func TestDriftIgnoredFileStillMatchesNodeGlob(t *testing.T) {
+	dir := commitTwoNodeRepo(t)
+	idx := reopen(t, dir)
+	if err := idx.SetConfigKeys(map[string]any{"drift_ignore": []string{"docs/**"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := idx.Create(CreateInput{Name: "Notes", Type: "module", Scope: []string{"docs/notes.md"}}); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-m", "notes")
+	idx = reopen(t, dir)
+	r, err := Drift(idx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range r.Unmatched {
+		if u.Glob == "docs/notes.md" && u.Field == "scope" {
+			t.Fatalf("ignored file reported as unmatched glob: %+v", r.Unmatched)
+		}
+	}
+}
