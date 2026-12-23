@@ -81,6 +81,7 @@ import { GhostNode, ghostNodeClass } from "./flow/ghost-node";
 import { buildGhostPreview, emptyGhostPreview, ghostLeafSize, layoutCovers, placeGhosts, type CanvasPreview, type GhostLayout, type Rect as GhostRect } from "../ghost-preview";
 import { partSelection } from "../part-selection";
 import { focusSets } from "../focus";
+import { applyHubStubs, findHubs } from "../hub-stubs";
 import { scopeRootLevel } from "../parts-scope";
 import { PlaceholderFrame } from "./flow/placeholder-node";
 import { SchemaNode } from "./flow/schema-node";
@@ -213,6 +214,8 @@ function buildArchNodes(
     onToggleMode?: (id: string) => void,
     onUngroup?: (id: string) => void,
     onResizeGroup?: (id: string, size: NodeSize) => void,
+    // Hub stubs live inside the group of the node they attach to.
+    stubsInGroups = false,
 ): ArchNode[] {
     const groupSizes = containers.applied;
     const tints = groupTints(level.children ?? []);
@@ -220,8 +223,12 @@ function buildArchNodes(
     const present = new Set(children.map((child) => child.id));
     // Members must follow their group in the array; the server already orders them that way.
     const { stubs } = buildExternalStubs(level.crossings);
-    const stubNodes: ArchNode[] = stubs.map((stub, index) => ({
+    const groupOf = new Map(children.map((child) => [child.id, child.group_id]));
+    const stubNodes: ArchNode[] = stubs.map((stub, index) => {
+        const stubParent = stubsInGroups ? groupOf.get(stub.nodeId) : undefined;
+        return {
         id: stub.id,
+        ...(stubParent && present.has(stubParent) ? { parentId: stubParent, extent: "parent" as const } : {}),
         type: "external" as const,
         selectable: false,
         // Only a stub that opens a relationship is a keyboard stop; it is then a button.
@@ -247,7 +254,8 @@ function buildArchNodes(
                 drillable: stub.drillable,
             },
         },
-    }));
+        };
+    });
     const archNodes = children.map((child, index) => {
         const parentId = child.group_id && present.has(child.group_id) ? child.group_id : undefined;
         const type = canvasNodeType(child.renderer, child.child_count, child.expanded);
@@ -355,6 +363,7 @@ export default function FlowCanvas({
     onSelectEdge,
     onRequestRecenterRef,
     onRequestTidyRef,
+    hubStubs = false,
     onRequestZoomRef,
     onProposalStaged,
     onPaneClick: onPaneClickHost,
@@ -370,6 +379,8 @@ export default function FlowCanvas({
     onSelectEdge?: (edge: Relationship | null) => void;
     onRequestRecenterRef?: (fn: () => void) => void;
     onRequestTidyRef?: (fn: () => void | Promise<void>) => void;
+    // Experiment: show links to hub nodes as stubs.
+    hubStubs?: boolean;
     onRequestZoomRef?: (api: { zoomIn: () => void; zoomOut: () => void }) => void;
     // Called after a structure edit staged a proposal; the host brings the review panel forward.
     onProposalStaged?: () => void;
@@ -519,7 +530,12 @@ export default function FlowCanvas({
         [request, stage, closeRequest],
     );
 
-    const activeLevel = relLevel ?? level;
+    const rawLevel = relLevel ?? level;
+    // Experiment: draw links to hub nodes as stubs (see hub-stubs.ts). Off restores the plain level.
+    const activeLevel = useMemo(
+        () => (rawLevel && hubStubs ? applyHubStubs(rawLevel, findHubs(rawLevel.relationships ?? [])) : rawLevel),
+        [rawLevel, hubStubs],
+    );
     const parentId = level?.node?.id ?? "";
     const childIds = (activeLevel?.children ?? [])
         .map((child) => `${child.id}>${child.group_id ?? ""}`)
@@ -533,10 +549,10 @@ export default function FlowCanvas({
         [activeLevel],
     );
     const expandedSig = expandedIds.join("\0");
-    const cacheKey = layoutCacheKey({ nodeId, relationshipId, expanded: expandedIds, partId: relLevel ? undefined : levelPartId });
+    const cacheKey = layoutCacheKey({ nodeId, relationshipId, expanded: hubStubs ? [...expandedIds, "@hubs"] : expandedIds, partId: relLevel ? undefined : levelPartId });
     cacheKeyRef.current = cacheKey;
     // Base and full key of the layout last applied; a change of only the full key is a group toggle.
-    const appliedRef = useRef<{ base: string; key: string; sig?: string; part: string } | null>(null);
+    const appliedRef = useRef<{ base: string; key: string; sig?: string; part: string; hubs?: boolean } | null>(null);
     // Set while a toggle's layout is still in flight, so toggling straight back (same key as the
     // one on screen) still takes the keep-positions path instead of refitting the viewport.
     const toggleIntentRef = useRef(false);
@@ -556,7 +572,7 @@ export default function FlowCanvas({
         const ext = buildExternalStubs(activeLevel.crossings);
         const stubIds = ext.stubs.map((stub) => stub.id);
         const ids = [...kids.map((c) => c.id), ...stubIds];
-        const compound = [...kids.map((c) => ({ id: c.id, parentId: c.group_id })), ...stubIds.map((id) => ({ id }))];
+        const compound = [...kids.map((c) => ({ id: c.id, parentId: c.group_id })), ...ext.stubs.map((stub) => ({ id: stub.id, parentId: hubStubs ? kids.find((c) => c.id === stub.nodeId)?.group_id : undefined }))];
         const sizes = layoutSizes(kids, stubIds);
         const edges = [
             ...(activeLevel.relationships ?? []).map((rel) => ({ from: rel.from, to: rel.to })),
@@ -565,7 +581,7 @@ export default function FlowCanvas({
         const nested = kids.some((c) => c.group_id);
         const last = appliedRef.current;
         const toggled =
-            !!last && last.base === baseKey && last.part === levelPartId && (last.key !== cacheKey || toggleIntentRef.current) && nodesRef.current.length > 0;
+            !!last && last.base === baseKey && last.part === levelPartId && !!last.hubs === hubStubs && (last.key !== cacheKey || toggleIntentRef.current) && nodesRef.current.length > 0;
         if (toggled) toggleIntentRef.current = true;
         getLayout(cacheKey)
             .then(async (cached) => {
@@ -590,7 +606,7 @@ export default function FlowCanvas({
                 // record of the architect's arrangement. Keep it and place only what is new.
                 const lastApplied = appliedRef.current;
                 const membershipChanged =
-                    !toggled && !usable && !!lastApplied && lastApplied.base === baseKey && lastApplied.part === levelPartId && nodesRef.current.length > 0;
+                    !toggled && !usable && !!lastApplied && lastApplied.base === baseKey && lastApplied.part === levelPartId && !!lastApplied.hubs === hubStubs && nodesRef.current.length > 0;
                 // Arriving at a level whose saved layout no longer matches (nodes were grouped or moved in
                 // a level below, or a group opened): keep the saved positions of the nodes that are
                 // still here and place only the new ones, rather than laying everything out again.
@@ -646,9 +662,9 @@ export default function FlowCanvas({
                     }
                     // Auto-grown sizes are deliberately not persisted: only the architect's own
                     // resizes (onResizeGroup) are a permanent floor, so groups shrink on a relayout.
-                    appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId };
+                    appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId, hubs: hubStubs };
                     toggleIntentRef.current = false;
-                    setNodes(buildArchNodes(activeLevel, placed, containers, onToggleMode, onUngroup, onResizeGroup));
+                    setNodes(buildArchNodes(activeLevel, placed, containers, onToggleMode, onUngroup, onResizeGroup, hubStubs));
                     await putLayout(cacheKey, {
                         positions: ids.map((id) => ({ id, x: placed[id]?.x ?? 0, y: placed[id]?.y ?? 0 })),
                         ports: cached.ports,
@@ -659,9 +675,9 @@ export default function FlowCanvas({
                     return;
                 }
                 if (usable) {
-                    appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId };
+                    appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId, hubs: hubStubs };
                     toggleIntentRef.current = false;
-                    setNodes(buildArchNodes(activeLevel, stored, containerSizing(compound, stored, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup));
+                    setNodes(buildArchNodes(activeLevel, stored, containerSizing(compound, stored, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup, hubStubs));
                     setFitToken((v) => v + 1);
                     return;
                 }
@@ -669,9 +685,9 @@ export default function FlowCanvas({
                     ? (await layoutCompound(compound, edges, sizes)).positions
                     : await layoutLevel(ids, edges, sizes);
                 if (cancelled) return;
-                appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId };
+                appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId, hubs: hubStubs };
                 toggleIntentRef.current = false;
-                setNodes(buildArchNodes(activeLevel, laid, containerSizing(compound, laid, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup));
+                setNodes(buildArchNodes(activeLevel, laid, containerSizing(compound, laid, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup, hubStubs));
                 setFitToken((v) => v + 1);
                 await putLayout(cacheKey, {
                     positions: ids.map((id) => ({ id, x: laid[id]?.x ?? 0, y: laid[id]?.y ?? 0 })),
@@ -687,7 +703,7 @@ export default function FlowCanvas({
         return () => {
             cancelled = true;
         };
-    }, [nodeId, relationshipId, parentId, childIds, edgeKey, stubKey, cacheKey, baseKey, expandedSig, levelPartId, activeLevel, relLevel, onToggleMode, onUngroup, onResizeGroup]);
+    }, [hubStubs, nodeId, relationshipId, parentId, childIds, edgeKey, stubKey, cacheKey, baseKey, expandedSig, levelPartId, activeLevel, relLevel, onToggleMode, onUngroup, onResizeGroup]);
 
     // Tidy layout: throw away the arrangement of this level and let the automatic layout place it
     // again (fewest crossings, strongly connected nodes together). Saved like any other layout.
@@ -697,7 +713,7 @@ export default function FlowCanvas({
         const ext = buildExternalStubs(activeLevel.crossings);
         const stubIds = ext.stubs.map((stub) => stub.id);
         const ids = [...kids.map((c) => c.id), ...stubIds];
-        const compound = [...kids.map((c) => ({ id: c.id, parentId: c.group_id })), ...stubIds.map((id) => ({ id }))];
+        const compound = [...kids.map((c) => ({ id: c.id, parentId: c.group_id })), ...ext.stubs.map((stub) => ({ id: stub.id, parentId: hubStubs ? kids.find((c) => c.id === stub.nodeId)?.group_id : undefined }))];
         const sizes = layoutSizes(kids, stubIds);
         const rels = [
             ...(activeLevel.relationships ?? []).map((rel) => ({ from: rel.from, to: rel.to })),
@@ -707,8 +723,8 @@ export default function FlowCanvas({
             const laid = kids.some((c) => c.group_id) ? (await layoutCompound(compound, rels, sizes)).positions : await layoutLevel(ids, rels, sizes);
             const current = await getLayout(cacheKey).catch(() => null);
             const sig = layoutSignature(kids);
-            appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId };
-            setNodes(buildArchNodes(activeLevel, laid, containerSizing(compound, laid, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup));
+            appliedRef.current = { base: baseKey, key: cacheKey, sig, part: levelPartId, hubs: hubStubs };
+            setNodes(buildArchNodes(activeLevel, laid, containerSizing(compound, laid, sizes, baseKey), onToggleMode, onUngroup, onResizeGroup, hubStubs));
             setFitToken((v) => v + 1);
             await putLayout(cacheKey, {
                 positions: ids.map((id) => ({ id, x: laid[id]?.x ?? 0, y: laid[id]?.y ?? 0 })),
@@ -719,7 +735,7 @@ export default function FlowCanvas({
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : "layout failed");
         }
-    }, [activeLevel, cacheKey, baseKey, levelPartId, onToggleMode, onUngroup, onResizeGroup]);
+    }, [activeLevel, cacheKey, baseKey, levelPartId, hubStubs, onToggleMode, onUngroup, onResizeGroup]);
     useEffect(() => {
         onRequestTidyRef?.(tidy);
     }, [onRequestTidyRef, tidy]);
@@ -959,6 +975,7 @@ export default function FlowCanvas({
             [...selected],
             previewEdges.filter((edge) => edge.type !== "ghost"),
             new Map(markedNodes.map((item) => [item.id, item.parentId])),
+            new Map(markedNodes.flatMap((item) => (item.type === "external" && item.data.external ? [[item.id, item.data.external.otherId] as [string, string]] : []))),
         );
     }, [markedNodes, previewEdges, inspectedId]);
     const displayNodes = useMemo<ArchNode[]>(() => {

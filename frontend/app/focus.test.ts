@@ -33,6 +33,14 @@ describe("focusSets", () => {
         expect(sets.edges.has("e2")).toBe(false);
     });
 
+    it("lights the stubs that stand for the selected node, and the nodes they sit beside", () => {
+        const stubEdges = [{ id: "s1", source: "a", target: "stub-hub" }, { id: "s2", source: "stub-other", target: "c" }];
+        const sets = focusSets(["hub"], stubEdges, new Map(), new Map([["stub-hub", "hub"], ["stub-other", "elsewhere"]]))!;
+        expect(sets.edges.has("s1")).toBe(true);
+        expect(sets.nodes.has("stub-hub") && sets.nodes.has("a")).toBe(true);
+        expect(sets.edges.has("s2")).toBe(false);
+    });
+
     it("treats the members of a selected group as selected", () => {
         const sets = focusSets(["g"], edges, parents)!;
         expect(sets.edges.has("e3")).toBe(true);

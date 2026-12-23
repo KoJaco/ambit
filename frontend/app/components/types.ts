@@ -8,7 +8,8 @@ export type ControlBarTool =
     | "zoom-in"
     | "zoom-out"
     | "recenter"
-    | "tidy";
+    | "tidy"
+    | "hubs";
 
 export type SidebarSection = {
     title: string;
