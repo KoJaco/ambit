@@ -99,7 +99,7 @@ function ReadinessRow({ line, onAcknowledged }: { line: ReadinessLine; onAcknowl
                             Why is this still fine?
                             <input
                                 ref={inputRef}
-                                className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1 focus-visible:outline-2 focus-visible:outline-ring"
+                                className="mt-0.5 w-full rounded-[10px] border border-border bg-background px-2 py-1 focus-visible:outline-2 focus-visible:outline-ring"
                                 value={reason}
                                 onChange={(e) => setReason(e.target.value)}
                                 maxLength={500}
@@ -159,7 +159,7 @@ function ReportRow({ nodeId, report, promotedTo, deliverables, onPromoted }: { n
                 <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => void promote(e)}>
                     <label className="text-muted-foreground">
                         Write it to
-                        <input list={`deliv-${report.id}`} className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1" value={path} onChange={(e) => setPath(e.target.value)} required />
+                        <input list={`deliv-${report.id}`} className="mt-0.5 w-full rounded-[10px] border border-border bg-background px-2 py-1" value={path} onChange={(e) => setPath(e.target.value)} required />
                     </label>
                     <datalist id={`deliv-${report.id}`}>
                         {deliverables.map((d) => (
@@ -219,7 +219,7 @@ function RequestRow({ req, onChanged }: { req: RequestView; onChanged: () => voi
                 <form className="mt-1 flex flex-col gap-1" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void act("declined", reason.trim()); }}>
                     <label className="text-muted-foreground">
                         Why decline?
-                        <input className="mt-0.5 w-full rounded-[10px] border border-border bg-card px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
+                        <input className="mt-0.5 w-full rounded-[10px] border border-border bg-background px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} required maxLength={500} />
                     </label>
                     <button type="submit" className={sheetButtonClass} disabled={busy || !reason.trim()}>Decline request</button>
                 </form>

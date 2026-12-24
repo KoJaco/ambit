@@ -457,7 +457,7 @@ export default function NodeInspector({
                             <h3 id={`${uid}-settings`} className={sectionLabelClass}>
                                 Settings
                             </h3>
-                            <div className="divide-y divide-border overflow-hidden rounded-[14px] border border-border">
+                            <div className="divide-y divide-border overflow-hidden rounded-[14px] border border-border bg-accent/25">
                         <CollapsibleSection
                             flat
                             title="Contract"
@@ -745,7 +745,7 @@ export default function NodeInspector({
 }
 
 const inputClass =
-    "w-full rounded-[10px] border border-transparent bg-accent px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+    "w-full rounded-[10px] border border-transparent bg-background px-2.5 py-1.5 hover:border-border focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 const sectionLabelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 
 function statusOptions(current: string): readonly string[] {

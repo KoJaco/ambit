@@ -18,7 +18,7 @@ import {
 } from "../node-contract";
 
 export const fieldClass =
-    "w-full rounded-[10px] border border-transparent bg-accent px-2.5 py-1.5 hover:border-border focus:border-primary focus:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+    "w-full rounded-[10px] border border-transparent bg-background px-2.5 py-1.5 hover:border-border focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 export const labelClass = "text-xs font-medium uppercase tracking-wide text-muted-foreground";
 const iconButtonClass =
     "inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:opacity-40";
