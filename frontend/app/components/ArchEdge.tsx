@@ -30,7 +30,7 @@ export function ArchEdge(props: EdgeProps) {
                 <EdgeLabelRenderer>
                     <div
                         className={`nodrag nopan pointer-events-auto absolute max-w-[11rem] ${drillable || multi ? "cursor-pointer" : ""}`}
-                        style={edgeLabelStyle(labelX, labelY, popoverOpen)}
+                        style={edgeLabelStyle(labelX, labelY, popoverOpen, edgeData?.dimmed)}
                         onClick={openRelationship}
                         onDoubleClick={openRelationship}
                         role={drillable ? "link" : undefined}

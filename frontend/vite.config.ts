@@ -24,6 +24,9 @@ export default defineConfig({
       "/ledger": "http://127.0.0.1:8080",
       "/findings": "http://127.0.0.1:8080",
       "/inbox": "http://127.0.0.1:8080",
+      "/parts": "http://127.0.0.1:8080",
+      "/policy": "http://127.0.0.1:8080",
+      "/gates": "http://127.0.0.1:8080",
       "/events": {
         target: "http://127.0.0.1:8080",
         changeOrigin: true,

@@ -25,7 +25,7 @@ export function ButtonEdge(props: EdgeProps) {
                 <button
                     type="button"
                     className={clsx("nodrag nopan pointer-events-auto absolute block", edgePillClass, drillable && edgePillDrillableClass)}
-                    style={edgeLabelStyle(labelX, labelY)}
+                    style={edgeLabelStyle(labelX, labelY, false, data?.dimmed)}
                     title={edgeTitle(label, data?.fromName, data?.toName)}
                     onClick={openRelationship}
                     onDoubleClick={openRelationship}

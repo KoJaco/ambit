@@ -14,6 +14,8 @@ import {
     ClipboardCheckIcon,
     HandGrabIcon,
     KeyboardIcon,
+    LayoutGridIcon,
+    NetworkIcon,
     ListChecksIcon,
     ShieldCheckIcon,
     WorkflowIcon,
@@ -114,6 +116,17 @@ const CONTROL_BUTTON_GROUPS: Record<
             displayTitle: "Re-center",
             shortcut: "fit-view",
         },
+        {
+            tool: "tidy",
+            label: "Tidy layout",
+            displayTitle: "Tidy layout",
+            shortcut: "tidy-layout",
+        },
+        {
+            tool: "hubs",
+            label: "Hub stubs",
+            displayTitle: "Show links to hub nodes as stubs",
+        },
     ],
 };
 
@@ -134,6 +147,10 @@ function GetControlBarIcon({ tool }: { tool: ControlBarTool }) {
             return <RedoIcon className="w-4 h-4" />;
         case "recenter":
             return <ScanSearchIcon className="w-4 h-4" />;
+        case "tidy":
+            return <LayoutGridIcon className="w-4 h-4" />;
+        case "hubs":
+            return <NetworkIcon className="w-4 h-4" />;
 
         default:
             return null;
@@ -215,6 +232,9 @@ export function ControlBar({
     selectedTool,
     onSelectTool,
     onRecenter,
+    onTidy,
+    hubStubs = false,
+    onToggleHubStubs,
     onZoomOut,
     onZoomIn,
     onUndo,
@@ -229,6 +249,11 @@ export function ControlBar({
     selectedTool: ControlBarTool;
     onSelectTool: (tool: ControlBarTool) => void;
     onRecenter?: () => void;
+    // Re-run the automatic layout on the level on screen.
+    onTidy?: () => void;
+    // Experiment: links to hub nodes drawn as stubs.
+    hubStubs?: boolean;
+    onToggleHubStubs?: () => void;
     onZoomOut?: () => void;
     onZoomIn?: () => void;
     onUndo?: () => void;
@@ -308,6 +333,12 @@ export function ControlBar({
             case "recenter":
                 onRecenter?.();
                 return;
+            case "tidy":
+                onTidy?.();
+                return;
+            case "hubs":
+                onToggleHubStubs?.();
+                return;
             default:
                 return;
         }
@@ -328,6 +359,7 @@ export function ControlBar({
             "zoom-in": onZoomIn,
             "zoom-out": onZoomOut,
             "fit-view": onRecenter,
+            "tidy-layout": onTidy,
             "open-shortcuts": () =>
                 openPanel("shortcuts", shortcutsButtonRef.current),
             close: () => {
@@ -425,12 +457,15 @@ export function ControlBar({
                                                     : title
                                             }
                                             selected={
-                                                isTool && selectedTool === tool
+                                                (isTool && selectedTool === tool) ||
+                                                (tool === "hubs" && hubStubs)
                                             }
                                             pressed={
                                                 isTool
                                                     ? selectedTool === tool
-                                                    : undefined
+                                                    : tool === "hubs"
+                                                      ? hubStubs
+                                                      : undefined
                                             }
                                             disabled={isDisabled(tool)}
                                             onClick={() =>

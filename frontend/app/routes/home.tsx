@@ -157,6 +157,25 @@ export default function Home() {
         if (open) showReview();
     }
     const recenterRef = useRef<null | (() => void)>(null);
+    // Experiment: draw links to hub nodes as stubs. Kept in the browser only, so it is easy to drop.
+    const [hubStubs, setHubStubs] = useState(false);
+    useEffect(() => {
+        try {
+            setHubStubs(window.localStorage.getItem("ambit:hub-stubs") === "1");
+        } catch {
+            // Stays off.
+        }
+    }, []);
+    const toggleHubStubs = () =>
+        setHubStubs((on) => {
+            try {
+                window.localStorage.setItem("ambit:hub-stubs", on ? "0" : "1");
+            } catch {
+                // Not remembered.
+            }
+            return !on;
+        });
+    const tidyRef = useRef<null | (() => void | Promise<void>)>(null);
     const zoomRef = useRef<{ zoomIn: () => void; zoomOut: () => void } | null>(
         null
     );
@@ -226,6 +245,9 @@ export default function Home() {
                         selectedTool={tool}
                         onSelectTool={setTool}
                         onRecenter={() => recenterRef.current?.()}
+                        onTidy={() => void tidyRef.current?.()}
+                        hubStubs={hubStubs}
+                        onToggleHubStubs={toggleHubStubs}
                         onZoomIn={() => zoomRef.current?.zoomIn()}
                         onZoomOut={() => zoomRef.current?.zoomOut()}
                         onUndo={historyView.canUndo && !historyView.busy ? () => void stepHistory("undo") : undefined}
@@ -274,6 +296,10 @@ export default function Home() {
                         }}
                         onRequestRecenterRef={(fn) => {
                             recenterRef.current = fn;
+                        }}
+                        hubStubs={hubStubs}
+                        onRequestTidyRef={(fn) => {
+                            tidyRef.current = fn;
                         }}
                         onRequestZoomRef={(api) => {
                             zoomRef.current = api;

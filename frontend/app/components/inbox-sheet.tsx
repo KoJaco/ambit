@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type RefObject } from "react";
 import { acceptAll, getFindings, getInbox, postLedger, promoteReport, putGate, rejectAll, updateNode, type AgentClosedFinding, type InboxRow, type LedgerFinding } from "../api";
 import { BadgeCheckIcon, BanIcon, CheckIcon, CircleCheckIcon, ListChecksIcon, SendIcon, Undo2Icon, UserRoundIcon, XIcon, CircleHelpIcon, EyeIcon, FileWarningIcon, GitPullRequestIcon, FileTextIcon, HandHelpingIcon, KeyRoundIcon, MessageCircleQuestionIcon, TriangleAlertIcon, type LucideIcon } from "lucide-react";
 import { ageText, agentPrompt, agentRows, blockingText, humanRows, isGateRefusal, labelWithId, parseRefusal, readyToMarkDone } from "../inbox";
@@ -6,8 +6,24 @@ import { AcceptedNotice } from "./accepted-notice";
 import { Notice } from "./notice";
 import { RefreshButton } from "./refresh-button";
 import { Sheet, sheetCardClass } from "./sheet";
-import { IconButton } from "./sheet-ui";
 import { sheetButtonClass } from "./method-sheet";
+
+// Outline action with a visible text label; the long aria-label names the item acted on.
+function ActionButton({ icon: Icon, label, tooltip, tone = "plain", ...rest }: { icon: LucideIcon; label: string; tooltip: string; tone?: "plain" | "primary" | "danger" | "success" } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label">) {
+    return (
+        <button
+            type="button"
+            aria-label={label}
+            {...rest}
+            className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 ${
+                tone === "danger" ? "border-destructive/40 text-destructive" : tone === "success" ? "border-emerald-600/40 text-emerald-700 dark:text-emerald-400" : tone === "primary" ? "border-foreground/40 text-foreground" : "border-border text-foreground"
+            }`}
+        >
+            <Icon className="size-3.5" aria-hidden />
+            {tooltip}
+        </button>
+    );
+}
 
 const inputClass = "min-w-0 flex-1 rounded-[10px] border border-border bg-background px-2 py-1 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
@@ -164,9 +180,9 @@ export function InboxSheet({
                         {row.request.paths && row.request.paths.length > 0 ? <p className="text-xs text-muted-foreground">{row.request.paths.join(", ")}</p> : null}
                         {row.request.blocks_source ? <p className="text-xs text-muted-foreground">{row.request.from} is waiting on this.</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <IconButton icon={CheckIcon} tone="success" tooltip="Accept" label={`Accept change request from ${row.request.from}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "accepted", by: "ui" }))} />
+                            <ActionButton icon={CheckIcon} tone="success" tooltip="Accept" label={`Accept change request from ${row.request.from}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "accepted", by: "ui" }))} />
                             <input aria-label={`Reason for declining the request from ${row.request.from}`} className={inputClass} value={draft} placeholder="Reason to decline" onChange={(e) => setDraft(e.target.value)} />
-                            <IconButton icon={XIcon} tone="danger" tooltip="Decline" label={`Decline change request from ${row.request.from}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "declined", reason: draft.trim(), by: "ui" }))} />
+                            <ActionButton icon={XIcon} tone="danger" tooltip="Decline" label={`Decline change request from ${row.request.from}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "request_status", ref: row.key, status: "declined", reason: draft.trim(), by: "ui" }))} />
                         </div>
                     </>
                 ) : null}
@@ -193,10 +209,10 @@ export function InboxSheet({
                             </p>
                         ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <IconButton icon={CheckIcon} tone="success" tooltip="Mark resolved" label={`Mark finding resolved on ${label}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "resolved", by: "ui" }))} />
-                            <IconButton icon={UserRoundIcon} tooltip={row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"} label={`${row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"} finding on ${label}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "open", assignee: "agent", by: "ui" }))} />
+                            <ActionButton icon={CheckIcon} tone="success" tooltip="Mark resolved" label={`Mark finding resolved on ${label}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "resolved", by: "ui" }))} />
+                            <ActionButton icon={UserRoundIcon} tooltip={row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"} label={`${row.kind === "owner" ? "Hand back to agent" : "Ask agent to resolve"} finding on ${label}`} disabled={busy} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "open", assignee: "agent", by: "ui" }))} />
                             <input aria-label={`Reason to waive finding on ${label}`} className={inputClass} placeholder="Reason to waive" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                            <IconButton icon={BanIcon} tone="plain" tooltip="Waive" label={`Waive finding on ${label}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "waived", reason: draft.trim(), by: "ui" }))} />
+                            <ActionButton icon={BanIcon} tone="plain" tooltip="Waive" label={`Waive finding on ${label}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "finding_status", ref: finding.id, status: "waived", reason: draft.trim(), by: "ui" }))} />
                         </div>
                     </>
                 ) : null}
@@ -205,7 +221,7 @@ export function InboxSheet({
                         <p className="mt-1 break-words text-muted-foreground">{decision.question}</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             <input aria-label={`Answer for ${label}`} className={inputClass} placeholder="Your answer" value={draft} onChange={(e) => setDraft(e.target.value)} />
-                            <IconButton icon={SendIcon} tone="primary" tooltip="Answer" label={`Answer decision for ${label}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "decision_answer", ref: decision.id, answer: draft.trim(), by: "ui" }))} />
+                            <ActionButton icon={SendIcon} tone="primary" tooltip="Answer" label={`Answer decision for ${label}`} disabled={busy || !draft.trim()} onClick={() => void act(row.key, () => postLedger({ kind: "decision_answer", ref: decision.id, answer: draft.trim(), by: "ui" }))} />
                         </div>
                     </>
                 ) : null}
@@ -218,7 +234,7 @@ export function InboxSheet({
                     <>
                         {row.gate.note ? <p className="mt-1 break-words text-muted-foreground">{row.gate.note}</p> : null}
                         <div className="mt-2">
-                            <IconButton icon={CheckIcon} tone="primary" tooltip="Mark done" label={`Mark ${row.gate.kind} gate done on ${label}`} disabled={busy} onClick={() => void act(row.key, () => putGate(nodeId, row.gate?.index ?? 0, true))} />
+                            <ActionButton icon={CheckIcon} tone="primary" tooltip="Mark done" label={`Mark ${row.gate.kind} gate done on ${label}`} disabled={busy} onClick={() => void act(row.key, () => putGate(nodeId, row.gate?.index ?? 0, true))} />
                         </div>
                     </>
                 ) : null}
@@ -235,7 +251,7 @@ export function InboxSheet({
                         ) : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                             {blockers.some((b) => b.startsWith("review is required")) ? (
-                                <IconButton icon={BadgeCheckIcon} tone="success" tooltip="Approve"
+                                <ActionButton icon={BadgeCheckIcon} tone="success" tooltip="Approve"
                                    
                                     label={`Approve ${label}`}
                                     disabled={busy}
@@ -246,7 +262,7 @@ export function InboxSheet({
                             {refused.has(row.key) ? (
                                 <input aria-label={`Override reason for ${label}`} className={inputClass} placeholder="Reason to override the gate (recorded)" value={draft} onChange={(e) => setDraft(e.target.value)} />
                             ) : null}
-                            <IconButton
+                            <ActionButton
                                 icon={CircleCheckIcon}
                                 tone="primary"
                                 tooltip={refused.has(row.key) ? "Mark done with override" : "Mark done"}
@@ -266,14 +282,14 @@ export function InboxSheet({
                         </p>
                         {(row.node_ids ?? []).length > 0 ? <p className="mt-1 break-words text-xs text-muted-foreground">{(row.node_ids ?? []).join(", ")}</p> : null}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                            <IconButton icon={ListChecksIcon} tooltip="Accept all" label={`Accept proposal ${row.key}`} disabled={busy} onClick={() =>
+                            <ActionButton icon={ListChecksIcon} tooltip="Accept all" label={`Accept proposal ${row.key}`} disabled={busy} onClick={() =>
                                     void act(row.key, async () => {
                                         const res = await acceptAll(row.key);
                                         const bad = [...res.failed.map((f) => `${f.op} ${f.node_id}: ${f.error}`), ...res.skipped.map((s) => `skipped: ${s.reason ?? "not applied"}`)];
                                         if (bad.length > 0) throw new Error(`Not accepted: ${bad.join("; ")}`);
                                     })
                                 } />
-                            <IconButton icon={XIcon} tone="danger" tooltip="Reject" label={`Reject proposal ${row.key}`} disabled={busy} onClick={() => void act(row.key, () => rejectAll(row.key))} />
+                            <ActionButton icon={XIcon} tone="danger" tooltip="Reject" label={`Reject proposal ${row.key}`} disabled={busy} onClick={() => void act(row.key, () => rejectAll(row.key))} />
                         </div>
                     </>
                 ) : null}
@@ -345,8 +361,8 @@ export function InboxSheet({
                                             <button type="button" className={sheetButtonClass} aria-label={`Copy prompt for finding on ${label}`} onClick={() => void copyPrompt(f)}>
                                                 {copied === f.id ? "Prompt copied" : "Copy prompt"}
                                             </button>
-                                            <IconButton icon={Undo2Icon} tone="plain" tooltip="Take back" disabled={pending.has(f.id)} label={`Take back finding on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "open", by: "ui" }))} />
-                                            <IconButton icon={CheckIcon} tone="success" tooltip="Mark resolved" disabled={pending.has(f.id)} label={`Mark finding resolved on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "resolved", by: "ui" }))} />
+                                            <ActionButton icon={Undo2Icon} tone="plain" tooltip="Take back" disabled={pending.has(f.id)} label={`Take back finding on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "open", by: "ui" }))} />
+                                            <ActionButton icon={CheckIcon} tone="success" tooltip="Mark resolved" disabled={pending.has(f.id)} label={`Mark finding resolved on ${label}`} onClick={() => void act(f.id, () => postLedger({ kind: "finding_status", ref: f.id, status: "resolved", by: "ui" }))} />
                                         </div>
                                         {rowError[f.id] ? (
                                             <Notice tone="error" title="That did not work" role="alert">
