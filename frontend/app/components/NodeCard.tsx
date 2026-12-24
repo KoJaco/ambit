@@ -59,11 +59,26 @@ export type ArchNodeData = {
 export type ArchNode = Node<ArchNodeData, CanvasNodeType>;
 
 // One cell of the stacked card's summary surface: a figure over a short label.
-function Stat({ value, label, title }: { value: number; label: string; title: string }) {
+function Stat({
+    value,
+    label,
+    title,
+}: {
+    value: number;
+    label: string;
+    title: string;
+}) {
     return (
-        <div className="min-w-0 rounded-[10px] bg-accent/60 px-2 py-1.5 tabular-nums" title={title}>
-            <div className="text-sm font-medium leading-none text-foreground">{value}</div>
-            <div className="mt-1 truncate text-[10px] leading-none">{label}</div>
+        <div
+            className="min-w-0 rounded-[10px] bg-accent/60 px-2 py-1.5 tabular-nums"
+            title={title}
+        >
+            <div className="text-sm font-medium leading-none text-foreground">
+                {value}
+            </div>
+            <div className="mt-1 truncate text-[10px] leading-none">
+                {label}
+            </div>
         </div>
     );
 }
@@ -116,18 +131,26 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                 )}
             >
                 <Handle type="target" position={Position.Left} />
-                <div className="flex items-start gap-2.5 px-3 py-2.5">
-                    <div className="mt-0.5">
-                        <HeaderGlyph
-                            iconId={data.icon}
-                            colorToken={colorToken}
-                        />
+                <div className="flex flex-col items-start gap-2.5 px-3 py-2.5">
+                    <div className="mt-0.5 flex items-center justify-between w-full">
+                        <div className="inline-flex items-center gap-x-2 w-full">
+                            <HeaderGlyph
+                                iconId={data.icon}
+                                colorToken={colorToken}
+                            />
+                            <div className="truncate text-xs text-foreground/50 capitalize">
+                                {data.type} · {statusLabel(data.status)}
+                            </div>
+                        </div>
+                        <span title={statusLabel(data.status)}>
+                            <StatusIcon status={data.status} />
+                        </span>
                     </div>
 
-                    <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                    <div className="min-w-0 flex-1 w-full">
+                        <div className="flex items-center gap-1.5 w-full whitespace-normal">
                             <span
-                                className="truncate text-sm font-medium text-foreground"
+                                className="truncate text-sm font-medium text-foreground w-full"
                                 title={data.name}
                             >
                                 {data.name}
@@ -148,22 +171,32 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                         >
                             {id}
                         </div>
-                        <div className="truncate text-xs text-muted-foreground mt-1.5">
-                            {data.type} · {statusLabel(data.status)}
-                        </div>
                     </div>
-                    <span title={statusLabel(data.status)}>
-                        <StatusIcon status={data.status} />
-                    </span>
                 </div>
                 {stacked ? (
-                    <div className="flex flex-col text-xs text-muted-foreground">
+                    <div className="flex flex-col text-xs text-muted-foreground mt-1">
                         <div className="grid grid-cols-3 gap-1 px-3 pb-2.5">
-                            <Stat value={childCount} label="Children" title="Direct children" />
-                            <Stat value={data.internalRelCount ?? 0} label="Internal" title="Relationships hidden inside this node" />
                             <Stat
-                                value={data.typeMix?.length === 1 ? data.typeMix[0].count : (data.typeMix?.length ?? 0)}
-                                label={data.typeMix?.length === 1 ? data.typeMix[0].type || "untyped" : "Types"}
+                                value={childCount}
+                                label="Children"
+                                title="Direct children"
+                            />
+                            <Stat
+                                value={data.internalRelCount ?? 0}
+                                label="Internal"
+                                title="Relationships hidden inside this node"
+                            />
+                            <Stat
+                                value={
+                                    data.typeMix?.length === 1
+                                        ? data.typeMix[0].count
+                                        : (data.typeMix?.length ?? 0)
+                                }
+                                label={
+                                    data.typeMix?.length === 1
+                                        ? data.typeMix[0].type || "untyped"
+                                        : "Types"
+                                }
                                 title={fullSummaryText(data.typeMix) || "Types"}
                             />
                         </div>
