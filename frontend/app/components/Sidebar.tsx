@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import clsx from "clsx";
 import { PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import { history } from "../history";
-import { createNode as postNode, deleteNode, getLevel, getParts, getRelationshipLevel, putParts, type ScopeInfo, type SchemaColumn, type Summary } from "../api";
+import { createNode as postNode, deleteNode, getLevel, getNode, getParts, getRelationshipLevel, putParts, type ScopeInfo, type SchemaColumn, type Summary } from "../api";
 import { AppearanceFields, AppearanceSummary } from "./appearance-editor";
 import { CollapsibleSection } from "./collapsible-section";
 import { Collapsible } from "./collapsible";
@@ -55,7 +55,28 @@ export function Sidebar({
     const partsTabRef = useRef<HTMLButtonElement>(null);
     const selection = useSyncExternalStore(partSelection.subscribe, partSelection.get, partSelection.getServerSnapshot);
     const partial = scopeInfo?.scope === "partial";
-    const visibleRoots = filterRoots(roots, partial ? selection.part : null);
+    // A part's roots usually sit below the top level, so they are fetched by id rather than filtered
+    // out of the top-level roots (which would leave "None").
+    const [partRoots, setPartRoots] = useState<{ key: string; items: Summary[] } | null>(null);
+    const activePart = partial ? selection.part : null;
+    const partKey = activePart ? activePart.root_node_ids.join("\0") : "";
+    useEffect(() => {
+        if (!activePart) return;
+        const ac = new AbortController();
+        const key = partKey;
+        Promise.all(activePart.root_node_ids.map((id) => getNode(id, ac.signal).catch(() => null)))
+            .then((nodes) => {
+                if (ac.signal.aborted) return;
+                const items: Summary[] = nodes.flatMap((n) =>
+                    n ? [{ id: n.id, name: n.name, type: n.type, status: n.status, protected: n.protected, icon: n.icon, color: n.color }] : [],
+                );
+                setPartRoots({ key, items });
+            })
+            .catch(() => undefined);
+        return () => ac.abort();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [partKey, refreshKey]);
+    const visibleRoots = activePart ? (partRoots?.key === partKey ? partRoots.items : filterRoots(roots, activePart)) : roots;
 
     useEffect(() => {
         const ac = new AbortController();
@@ -256,6 +277,11 @@ export function Sidebar({
                     aria-labelledby={`${creatorId}-tab-nodes`}
                     className={clsx("flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-3 pb-4 text-sm", styles.sidebarScroll)}
                 >
+                    {partial ? (
+                        <p className="text-xs text-muted-foreground">
+                            This model is scoped to parts. To work on the whole repository, change the model scope in Method.
+                        </p>
+                    ) : null}
                     <section>
                         <h2 className="mb-1 pr-8 text-xs uppercase tracking-wide text-foreground/60">
                             Roots{partial && selection.part ? ` in ${selection.part.name}` : ""}

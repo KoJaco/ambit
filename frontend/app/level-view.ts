@@ -22,6 +22,12 @@ export type LevelChild = {
     expanded?: boolean;
 };
 
+// View modes saved before they were global were kept per level. Merge them into one map; entries
+// later in `maps` win, so pass the level maps first (in a stable order) and the global map last.
+export function mergeViewModes(maps: ViewModes[]): ViewModes {
+    return Object.assign({}, ...maps);
+}
+
 export function sanitizeViewModes(value: unknown): ViewModes {
     const out: ViewModes = {};
     if (!value || typeof value !== "object") return out;

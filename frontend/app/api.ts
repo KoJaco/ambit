@@ -1,6 +1,7 @@
 import {
     expandedKey,
     sanitizeGroupSizes,
+    mergeViewModes,
     sanitizeViewModes,
     type GroupSizes,
     type ViewDefaults,
@@ -29,26 +30,39 @@ export function layoutCacheKey(opts: {
     return hash ? `${base}~${hash}` : base;
 }
 
-// View modes (group or summary per node) are per level, not per expanded set, so they use the base key.
-const viewModesStoragePrefix = "ambit:view-modes:";
+// View modes (group or summary per node) belong to the node, not to the level it is seen on, so a
+// stacked node stays stacked wherever it appears. Older builds kept them per level under
+// `ambit:view-modes:<level key>`; those are merged into the one map on first load and removed.
+const viewModesKey = "ambit:view-modes-global";
+const legacyViewModesPrefix = "ambit:view-modes:";
 
-export function loadViewModes(baseKey: string): ViewModes {
+export function loadViewModes(): ViewModes {
     try {
-        const raw = window.localStorage.getItem(
-            viewModesStoragePrefix + baseKey,
-        );
-        return raw ? sanitizeViewModes(JSON.parse(raw)) : {};
+        const store = window.localStorage;
+        const current = store.getItem(viewModesKey);
+        const maps: ViewModes[] = [];
+        const legacy: string[] = [];
+        for (let i = 0; i < store.length; i += 1) {
+            const key = store.key(i);
+            if (key?.startsWith(legacyViewModesPrefix)) legacy.push(key);
+        }
+        legacy.sort();
+        for (const key of legacy) maps.push(sanitizeViewModes(JSON.parse(store.getItem(key) ?? "{}")));
+        if (current) maps.push(sanitizeViewModes(JSON.parse(current)));
+        const merged = mergeViewModes(maps);
+        if (legacy.length > 0) {
+            store.setItem(viewModesKey, JSON.stringify(merged));
+            for (const key of legacy) store.removeItem(key);
+        }
+        return merged;
     } catch {
         return {};
     }
 }
 
-export function saveViewModes(baseKey: string, modes: ViewModes): void {
+export function saveViewModes(modes: ViewModes): void {
     try {
-        window.localStorage.setItem(
-            viewModesStoragePrefix + baseKey,
-            JSON.stringify(modes),
-        );
+        window.localStorage.setItem(viewModesKey, JSON.stringify(modes));
     } catch {
         // Private mode or quota: view modes are a convenience, the level still renders.
     }

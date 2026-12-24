@@ -95,3 +95,29 @@ export function partSummary(part: Part): string {
     const r = part.root_node_ids.length;
     return `${g} ${g === 1 ? "glob" : "globs"}, ${r} ${r === 1 ? "root" : "roots"}`;
 }
+
+/**
+ * Breadcrumbs inside a part start at the part, not at the model: crumbs above the first part root
+ * are dropped. A part with a single root also drops that root (the part crumb stands for it).
+ * `inPart` is false when no crumb is a root, i.e. the page is outside the part; the crumbs are then
+ * returned unchanged so the way back up still works.
+ */
+export function trimCrumbsToPart<T extends { id: string }>(crumbs: T[], part: Pick<Part, "root_node_ids">): { crumbs: T[]; inPart: boolean } {
+    const roots = new Set(part.root_node_ids);
+    const at = crumbs.findIndex((crumb) => roots.has(crumb.id));
+    if (at < 0) return { crumbs, inPart: false };
+    return { crumbs: crumbs.slice(part.root_node_ids.length === 1 ? at + 1 : at), inPart: true };
+}
+
+/**
+ * A part with one root has one canonical view: the scoped root level, where that root is an open
+ * group. Its own page (`/node/<root>`) would show the same children as a second, different picture.
+ */
+export function isSoleRootOfPart(nodeId: string | undefined, part: Pick<Part, "root_node_ids"> | null): boolean {
+    return Boolean(nodeId && part && part.root_node_ids.length === 1 && part.root_node_ids[0] === nodeId);
+}
+
+/** The part crumb's label. */
+export function partCrumbLabel(part: Pick<Part, "name">): string {
+    return `${part.name} (part)`;
+}

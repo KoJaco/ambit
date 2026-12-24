@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     cachedPlacement,
+    mergeViewModes,
     canExpandChild,
     groupTints,
     memberSignature,
@@ -317,5 +318,12 @@ describe("cachedPlacement", () => {
     it("has nothing to offer without a signature or positions", () => {
         expect(cachedPlacement([{ id: "a", x: 0, y: 0 }], null)).toBeNull();
         expect(cachedPlacement([], "a>")).toBeNull();
+    });
+});
+
+describe("mergeViewModes", () => {
+    it("combines per-level maps, later ones winning", () => {
+        expect(mergeViewModes([{ a: "group", b: "summary" }, { b: "group" }])).toEqual({ a: "group", b: "group" });
+        expect(mergeViewModes([])).toEqual({});
     });
 });
