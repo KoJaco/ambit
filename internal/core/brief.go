@@ -42,6 +42,7 @@ const AuthoringGuidance = "Model high-level first: start with the few top-level 
 	"A container shown as a summary card on the canvas is a placeholder: before building, flesh it out into child nodes so each part has its own scope and spec. " +
 	"Show what enters or leaves a container from outside as type external start/end nodes, with one labelled edge per channel. " +
 	"Do not add an edge that carries no information (every-pair wiring, or what the hierarchy already says). " +
+	"When you build out a group, lean toward connecting each node to the siblings it really exchanges data or control with, so related nodes sit together and a change shows what it touches; a node with no real relationship to its siblings stays unconnected, so do not invent an edge to fill the picture. " +
 	"Set explicit ids on nodes you create so later calls can reference them in parent_id and relationships. " +
 	"Call list_icons to pick icon ids and get_graph to see what already exists."
 

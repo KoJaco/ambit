@@ -22,6 +22,7 @@
     "edge-kind": "advisory",
     "max-depth": "advisory",
     "orphan-node": "advisory",
+    "sibling-isolated": "advisory",
     "contract-changed": "advisory",
     "shared-manifest": "advisory",
     "verify-runnable": "advisory",
