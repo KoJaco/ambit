@@ -2,6 +2,7 @@ package core
 
 import (
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -51,7 +52,7 @@ func onlyRule(res LintResult, rule string) []LintFinding {
 }
 
 func TestLintRegistryRules(t *testing.T) {
-	if got := LintRuleIDs(); len(got) != 16 {
+	if got := LintRuleIDs(); len(got) != 17 {
 		t.Fatalf("%v", got)
 	}
 }
@@ -320,5 +321,64 @@ func TestCheckModelMethodWarning(t *testing.T) {
 	res := findingsFor(t, idx, CheckModelOptions{})
 	if res.Method != "freeform" || !strings.Contains(res.MethodWarning, `"mine"`) {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestLintSiblingIsolated(t *testing.T) {
+	idx, _ := lintIdx(t, "advisory", RuleSiblingIsolated)
+	flagged := func() []string {
+		var ids []string
+		for _, f := range onlyRule(findingsFor(t, idx, CheckModelOptions{}), RuleSiblingIsolated) {
+			ids = append(ids, string(f.NodeID))
+		}
+		sort.Strings(ids)
+		return ids
+	}
+	root := mk(t, idx, CreateInput{ID: "grp", Name: "Group", Type: "service"})
+	a := mk(t, idx, CreateInput{ID: "a", Name: "A", Type: "module", ParentID: root})
+	b := mk(t, idx, CreateInput{ID: "b", Name: "B", Type: "module", ParentID: root})
+	mk(t, idx, CreateInput{ID: "c", Name: "C", Type: "module", ParentID: root})
+	ext := mk(t, idx, CreateInput{ID: "outside", Name: "Outside", Type: "service"})
+	if _, err := idx.SetRelationship(SetRelationshipInput{From: a, To: b}); err != nil {
+		t.Fatal(err)
+	}
+	// An edge that leaves the group does not connect c to its siblings.
+	if _, err := idx.SetRelationship(SetRelationshipInput{From: "c", To: ext}); err != nil {
+		t.Fatal(err)
+	}
+	if got := flagged(); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("want only c flagged, got %v", got)
+	}
+	// An edge to something inside a sibling counts for that sibling.
+	d := mk(t, idx, CreateInput{ID: "d", Name: "D", Type: "module", ParentID: b})
+	if _, err := idx.SetRelationship(SetRelationshipInput{From: "c", To: d}); err != nil {
+		t.Fatal(err)
+	}
+	if got := flagged(); len(got) != 0 {
+		t.Fatalf("want none flagged, got %v", got)
+	}
+}
+
+func TestLintSiblingIsolatedSmallGroupsAndExemptions(t *testing.T) {
+	idx, _ := lintIdx(t, "advisory", RuleSiblingIsolated)
+	root := mk(t, idx, CreateInput{ID: "grp", Name: "Group", Type: "service"})
+	mk(t, idx, CreateInput{ID: "a", Name: "A", Type: "module", ParentID: root})
+	mk(t, idx, CreateInput{ID: "b", Name: "B", Type: "module", ParentID: root})
+	mk(t, idx, CreateInput{ID: "memo", Name: "Memo", Type: "note", ParentID: root})
+	mk(t, idx, CreateInput{ID: "stripe", Name: "Stripe", Type: "external", ParentID: root})
+	// Two real siblings, with notes and externals not counted: too small a group to judge.
+	if f := onlyRule(findingsFor(t, idx, CheckModelOptions{}), RuleSiblingIsolated); len(f) != 0 {
+		t.Fatalf("%+v", f)
+	}
+}
+
+func TestLintSiblingIsolatedIgnoresUnwiredGroups(t *testing.T) {
+	idx, _ := lintIdx(t, "advisory", RuleSiblingIsolated)
+	root := mk(t, idx, CreateInput{ID: "grp", Name: "Group", Type: "service"})
+	for _, id := range []string{"a", "b", "c", "d"} {
+		mk(t, idx, CreateInput{ID: NodeID(id), Name: id, Type: "module", ParentID: root})
+	}
+	if f := onlyRule(findingsFor(t, idx, CheckModelOptions{}), RuleSiblingIsolated); len(f) != 0 {
+		t.Fatalf("a group with no links is a list, not a flow: %+v", f)
 	}
 }

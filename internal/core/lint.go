@@ -29,6 +29,7 @@ const (
 	RuleMaxDepth           = "max-depth"
 	RuleGlobOverlap        = "glob-overlap"
 	RuleOrphanNode         = "orphan-node"
+	RuleSiblingIsolated    = "sibling-isolated"
 	RuleDependencyCycle    = "dependency-cycle"
 	RuleContractChanged    = "contract-changed"
 	RuleSharedManifest     = "shared-manifest"
@@ -149,6 +150,7 @@ var lintRules = []lintRule{
 	{RuleMaxDepth, lintMaxDepth},
 	{RuleGlobOverlap, lintGlobOverlap},
 	{RuleOrphanNode, lintOrphanNode},
+	{RuleSiblingIsolated, lintSiblingIsolated},
 	{RuleDependencyCycle, lintDependencyCycle},
 	{RuleContractChanged, lintContractChanged},
 	{RuleSharedManifest, lintSharedManifest},
@@ -422,6 +424,86 @@ func lintOrphanNode(idx *Index, _ LintSetting, emit func(LintFinding)) {
 	for _, id := range idx.Order {
 		if n := idx.Nodes[id]; n != nil && !linked[id] && !exemptFromLeafRules(n) {
 			emit(LintFinding{NodeID: id, Message: fmt.Sprintf("node %s has no parent, children, relationships or dependencies", id)})
+		}
+	}
+}
+
+// siblingIsolatedMinGroup is the default smallest group (children of one parent) the
+// sibling-isolated rule looks at; a pair with no link between them says little.
+const siblingIsolatedMinGroup = 3
+
+// lintSiblingIsolated flags a node that none of its siblings connect to, in a group of at least
+// min_siblings (default 3). A link counts when a relationship or depends_on joins the node (or
+// anything inside it) to a sibling (or anything inside it). Links that leave the group do not
+// count: they are exactly the case this rule is about. A group where no sibling links to another
+// is not reported at all. It is a prompt to check, not a claim that
+// an edge is missing: a node that truly has no relationship with its siblings should stay
+// unconnected rather than gain a redundant edge.
+func lintSiblingIsolated(idx *Index, set LintSetting, emit func(LintFinding)) {
+	minGroup := set.intParam("min_siblings", siblingIsolatedMinGroup)
+	// top returns the child of parent that contains id, or "" when id is outside parent.
+	top := func(parent, id NodeID) NodeID {
+		seen := map[NodeID]bool{}
+		for id != "" && !seen[id] {
+			seen[id] = true
+			n := idx.Nodes[id]
+			if n == nil {
+				return ""
+			}
+			if n.ParentID == parent {
+				return id
+			}
+			id = n.ParentID
+		}
+		return ""
+	}
+	parents := map[NodeID]bool{}
+	for _, id := range idx.Order {
+		if n := idx.Nodes[id]; n != nil && n.RelationshipID == "" {
+			parents[n.ParentID] = true
+		}
+	}
+	ordered := make([]NodeID, 0, len(parents))
+	for p := range parents {
+		ordered = append(ordered, p)
+	}
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i] < ordered[j] })
+	for _, parent := range ordered {
+		var group []NodeID
+		for _, id := range idx.Order {
+			if n := idx.Nodes[id]; n != nil && n.ParentID == parent && n.RelationshipID == "" && !exemptFromLeafRules(n) {
+				group = append(group, id)
+			}
+		}
+		if len(group) < minGroup {
+			continue
+		}
+		linked := map[NodeID]bool{}
+		join := func(a, b NodeID) {
+			ta, tb := top(parent, a), top(parent, b)
+			if ta != "" && tb != "" && ta != tb {
+				linked[ta], linked[tb] = true, true
+			}
+		}
+		for _, r := range idx.Relationships {
+			join(r.From, r.To)
+		}
+		for _, id := range idx.Order {
+			if n := idx.Nodes[id]; n != nil {
+				for _, d := range n.DependsOn {
+					join(id, d)
+				}
+			}
+		}
+		// A group with no links at all is a list (screens, docs, schemas) more often than a flow;
+		// the rule is about the odd one out in a group that is otherwise wired.
+		if len(linked) == 0 {
+			continue
+		}
+		for _, id := range group {
+			if !linked[id] {
+				emit(LintFinding{NodeID: id, Message: fmt.Sprintf("node %s has no relationship with its %d siblings; connect it only if one really exists", id, len(group)-1)})
+			}
 		}
 	}
 }
