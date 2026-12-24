@@ -5,7 +5,7 @@ import NodeInspector from "../components/node-inspector";
 import { ControlBar } from "../components/ControlBar";
 import type { ControlBarTool } from "../components/types";
 import clsx from "clsx";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ModeToggle } from "~/components/ui/mode-toggle";
 import { ReactFlowProvider } from "@xyflow/react";
 import { UIProvider } from "../components/ui-context";
@@ -13,6 +13,8 @@ import { useParams, useLocation, useNavigate } from "react-router";
 import { getNode, subscribeEvents } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { PartBanner } from "../components/part-banner";
+import { partSelection } from "../part-selection";
+import { isSoleRootOfPart } from "../parts-scope";
 import ScreenSizeAlert from "../components/ScreenSizeAlert";
 import { ProposalReview } from "../components/proposal-review";
 import { RightRailStack, type RightRailFront } from "../components/right-rail-stack";
@@ -45,6 +47,11 @@ export default function Home() {
     const { nodeId, relationshipId } = useParams();
     const location = useLocation();
     const navigate = useNavigate();
+    // A part's only root has one view, the part itself; its own page would be a second picture of it.
+    const selectedPart = useSyncExternalStore(partSelection.subscribe, () => partSelection.get().part, () => null);
+    useEffect(() => {
+        if (!relationshipId && isSoleRootOfPart(nodeId, selectedPart)) navigate("/", { replace: true, state: location.state });
+    }, [nodeId, relationshipId, selectedPart, navigate, location.state]);
     const [tool, setTool] = useState<ControlBarTool>("grab");
     const [refreshKey, setRefreshKey] = useState(0);
     const [proposalRefreshKey, setProposalRefreshKey] = useState(0);

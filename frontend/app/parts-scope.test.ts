@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Level, Part } from "./api";
-import { filterRoots, parseGlobs, partSummary, resolveSelectedPart, scopeRootLevel, slugifyPartId, trimCrumbsToPart, partCrumbLabel, validatePartForm } from "./parts-scope";
+import { filterRoots, parseGlobs, partSummary, resolveSelectedPart, scopeRootLevel, slugifyPartId, trimCrumbsToPart, partCrumbLabel, isSoleRootOfPart, validatePartForm } from "./parts-scope";
 
 const sum = (id: string) => ({ id, name: id, type: "", status: "", protected: false });
 const part: Part = { id: "api", name: "API", include: ["api/**"], root_node_ids: ["a", "b"] };
@@ -131,5 +131,15 @@ describe("trimCrumbsToPart", () => {
 
     it("labels the part crumb", () => {
         expect(partCrumbLabel({ name: "Template engine" })).toBe("Template engine (part)");
+    });
+});
+
+describe("isSoleRootOfPart", () => {
+    it("is true only for the single root of the selected part", () => {
+        expect(isSoleRootOfPart("engine", { root_node_ids: ["engine"] })).toBe(true);
+        expect(isSoleRootOfPart("engine", { root_node_ids: ["engine", "other"] })).toBe(false);
+        expect(isSoleRootOfPart("fill", { root_node_ids: ["engine"] })).toBe(false);
+        expect(isSoleRootOfPart(undefined, { root_node_ids: ["engine"] })).toBe(false);
+        expect(isSoleRootOfPart("engine", null)).toBe(false);
     });
 });

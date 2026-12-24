@@ -109,6 +109,14 @@ export function trimCrumbsToPart<T extends { id: string }>(crumbs: T[], part: Pi
     return { crumbs: crumbs.slice(part.root_node_ids.length === 1 ? at + 1 : at), inPart: true };
 }
 
+/**
+ * A part with one root has one canonical view: the scoped root level, where that root is an open
+ * group. Its own page (`/node/<root>`) would show the same children as a second, different picture.
+ */
+export function isSoleRootOfPart(nodeId: string | undefined, part: Pick<Part, "root_node_ids"> | null): boolean {
+    return Boolean(nodeId && part && part.root_node_ids.length === 1 && part.root_node_ids[0] === nodeId);
+}
+
 /** The part crumb's label. */
 export function partCrumbLabel(part: Pick<Part, "name">): string {
     return `${part.name} (part)`;

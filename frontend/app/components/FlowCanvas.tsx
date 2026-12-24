@@ -15,6 +15,7 @@ import { useNavigate } from "react-router";
 import "@xyflow/react/dist/style.css";
 import {
     getLayout,
+    getNode,
     getLevel,
     getRelationshipLevel,
     layoutCacheKey,
@@ -333,11 +334,46 @@ function sameData(left: ArchNodeData, right: ArchNodeData): boolean {
 
 // Fetch a level, then refine the expand set by the 0010 defaults. The client only learns about
 // depth-2 candidates from a response, so this is bounded to maxLevelFetches requests.
+// The groups a part's roots sit in, nearest last, so the part view can open the way down to them.
+const partAncestors = new Map<string, Promise<string[]>>();
+function ancestorsOf(rootId: string): Promise<string[]> {
+    let found = partAncestors.get(rootId);
+    if (!found) {
+        found = (async () => {
+            const chain: string[] = [];
+            const seen = new Set<string>([rootId]);
+            let at = (await getNode(rootId)).parent_id;
+            while (at && !seen.has(at)) {
+                seen.add(at);
+                chain.unshift(at);
+                at = (await getNode(at)).parent_id;
+            }
+            return chain;
+        })().catch(() => {
+            partAncestors.delete(rootId);
+            return [];
+        });
+        partAncestors.set(rootId, found);
+    }
+    return found;
+}
+
 async function loadLevel(
     nodeId: string | undefined,
-    modes: ViewModes,
+    storedModes: ViewModes,
     signal: AbortSignal,
 ): Promise<{ level: Level; partId: string }> {
+    // The part view starts at the root level, so a part root below the top is only found if every
+    // group above it is open (and the root itself, unless the architect collapsed it).
+    let modes = storedModes;
+    const selected = partSelection.get().part;
+    if (selected && !nodeId) {
+        modes = { ...storedModes };
+        for (const root of selected.root_node_ids) {
+            for (const id of await ancestorsOf(root)) modes[id] = "group";
+            modes[root] ??= "group";
+        }
+    }
     let expand = Object.keys(modes)
         .filter((id) => modes[id] === "group")
         .sort();
@@ -416,7 +452,9 @@ export default function FlowCanvas({
     // View modes are per level (base key), kept out of the model: see layout-cache notes in
     // docs/contracts/local-http-api.md. The layout key additionally carries the expanded-set hash.
     const baseKey = layoutCacheKey({ nodeId, relationshipId });
-    const storedModes = useMemo(() => loadViewModes(baseKey), [baseKey]);
+    const storedModes = useMemo(() => loadViewModes(), [baseKey]);
+    // An override only lasts for the level it was made on; the stored map is shared by every level.
+    useEffect(() => setModeOverride(null), [baseKey]);
     const [modeOverride, setModeOverride] = useState<{ key: string; modes: ViewModes } | null>(null);
     const viewModes = modeOverride?.key === baseKey ? modeOverride.modes : storedModes;
     const viewModesRef = useRef(viewModes);
@@ -456,7 +494,7 @@ export default function FlowCanvas({
     const onToggleMode = useCallback(
         (id: string) => {
             const next = toggleMode(viewModesRef.current, levelRef.current?.children ?? [], id);
-            saveViewModes(baseKey, next);
+            saveViewModes(next);
             setModeOverride({ key: baseKey, modes: next });
         },
         [baseKey],
