@@ -1,6 +1,6 @@
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import clsx from "clsx";
-import { ChevronDown, ChevronRight, Lock, Ungroup } from "lucide-react";
+import { ChevronRight, Lock, Maximize2, Ungroup } from "lucide-react";
 import { Link } from "react-router";
 import type { SchemaColumn, TypeMixEntry } from "../api";
 import type { CanvasNodeType } from "../canvas-presentation";
@@ -57,6 +57,16 @@ export type ArchNodeData = {
 };
 
 export type ArchNode = Node<ArchNodeData, CanvasNodeType>;
+
+// One cell of the stacked card's summary surface: a figure over a short label.
+function Stat({ value, label, title }: { value: number; label: string; title: string }) {
+    return (
+        <div className="min-w-0 rounded-[10px] bg-accent/60 px-2 py-1.5 tabular-nums" title={title}>
+            <div className="text-sm font-medium leading-none text-foreground">{value}</div>
+            <div className="mt-1 truncate text-[10px] leading-none">{label}</div>
+        </div>
+    );
+}
 
 function HeaderGlyph({
     iconId,
@@ -147,26 +157,17 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                     </span>
                 </div>
                 {stacked ? (
-                    <div className="flex flex-col gap-1.5 border-t border-border px-3 py-2 text-xs text-muted-foreground">
-                        <p
-                            className="break-words tabular-nums"
-                            title="Direct children"
-                        >
-                            <span>
-                                {`${childCount} Children`}
-                                {data.internalRelCount ? (
-                                    <span
-                                        className="ml-1.5"
-                                        title="Relationships hidden inside this node"
-                                    >
-                                        · {data.internalRelCount} internal
-                                    </span>
-                                ) : null}
-                            </span>
-                            <br />
-                            {fullSummaryText(data.typeMix)}
-                        </p>
-                        <div className="flex items-center justify-end gap-1">
+                    <div className="flex flex-col text-xs text-muted-foreground">
+                        <div className="grid grid-cols-3 gap-1 px-3 pb-2.5">
+                            <Stat value={childCount} label="Children" title="Direct children" />
+                            <Stat value={data.internalRelCount ?? 0} label="Internal" title="Relationships hidden inside this node" />
+                            <Stat
+                                value={data.typeMix?.length === 1 ? data.typeMix[0].count : (data.typeMix?.length ?? 0)}
+                                label={data.typeMix?.length === 1 ? data.typeMix[0].type || "untyped" : "Types"}
+                                title={fullSummaryText(data.typeMix) || "Types"}
+                            />
+                        </div>
+                        <div className="flex items-center justify-end gap-1 border-t border-border px-3 py-1.5">
                             {data.onToggleMode ? (
                                 <Tooltip label="Expand">
                                     <button
@@ -182,8 +183,8 @@ export function NodeCard({ id, data, selected }: NodeProps<ArchNode>) {
                                             event.stopPropagation()
                                         }
                                     >
-                                        <ChevronDown
-                                            className="size-4"
+                                        <Maximize2
+                                            className="size-3.5"
                                             aria-hidden
                                         />
                                     </button>

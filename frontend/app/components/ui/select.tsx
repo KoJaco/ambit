@@ -21,7 +21,7 @@ const focusableSelector =
     'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
 const triggerClass =
-    "flex w-full items-center justify-between gap-2 rounded-[10px] border border-transparent bg-accent px-2.5 py-1.5 text-left text-sm hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50";
+    "flex w-full items-center justify-between gap-2 rounded-[10px] border border-transparent bg-background px-2.5 py-1.5 text-left text-sm hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:border-primary disabled:cursor-not-allowed disabled:opacity-50";
 
 // Themed single-select. Focus moves to the listbox while open (aria-activedescendant) and returns
 // to the trigger on close. The popup is portaled so scroll containers and sheets never clip it.

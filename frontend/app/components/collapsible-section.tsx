@@ -59,7 +59,8 @@ export function CollapsibleSection({
             <Collapsible open={open} id={id}>
                 <div
                     className={clsx(
-                        "overflow-y-auto border-t border-border p-3",
+                        "overflow-y-auto p-3",
+                        open && "border-t border-border",
                         maxHeightClass,
                     )}
                 >
