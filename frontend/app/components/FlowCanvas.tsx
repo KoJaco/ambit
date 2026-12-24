@@ -231,13 +231,15 @@ function buildArchNodes(
         id: stub.id,
         ...(stubParent && present.has(stubParent) ? { parentId: stubParent, extent: "parent" as const } : {}),
         type: "external" as const,
-        selectable: false,
+        // Selectable so shift-click can add a stub to a selection and move it with the group; a stub
+        // never opens the inspector and never joins a group.
+        selectable: true,
         // Only a stub that opens a relationship is a keyboard stop; it is then a button.
         focusable: stub.drillable,
         ariaRole: stub.drillable ? ("button" as const) : undefined,
         ariaLabel: stub.drillable ? stubAriaLabel(stub.label, stub.direction, "outside this level") : undefined,
         className: "group/stub",
-        // Movable (layout only, persisted with the level's positions) but never selectable or deletable.
+        // Movable (layout only, persisted with the level's positions) but never deletable.
         draggable: true,
         deletable: false,
         position: positions[stub.id] ?? { x: -200, y: index * 80 },

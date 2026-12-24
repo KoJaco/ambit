@@ -38,6 +38,16 @@ describe("containerAt", () => {
 });
 
 describe("groupableSelection", () => {
+    it("ignores selected stubs", () => {
+        expect(
+            groupableSelection([
+                { id: "a", selected: true },
+                { id: "b", selected: true },
+                { id: "stub", selected: true, type: "external" },
+            ]),
+        ).toEqual(["a", "b"]);
+        expect(groupableSelection([{ id: "a", selected: true }, { id: "stub", selected: true, type: "external" }])).toEqual([]);
+    });
     it("needs two or more siblings", () => {
         expect(groupableSelection([{ id: "a", selected: true }])).toEqual([]);
         expect(
