@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Level, Part } from "./api";
-import { filterRoots, parseGlobs, partSummary, resolveSelectedPart, scopeRootLevel, slugifyPartId, validatePartForm } from "./parts-scope";
+import { filterRoots, parseGlobs, partSummary, resolveSelectedPart, scopeRootLevel, slugifyPartId, trimCrumbsToPart, partCrumbLabel, validatePartForm } from "./parts-scope";
 
 const sum = (id: string) => ({ id, name: id, type: "", status: "", protected: false });
 const part: Part = { id: "api", name: "API", include: ["api/**"], root_node_ids: ["a", "b"] };
@@ -105,5 +105,31 @@ describe("partSummary", () => {
     it("pluralizes", () => {
         expect(partSummary({ ...part, include: ["a"], root_node_ids: ["a"] })).toBe("1 glob, 1 root");
         expect(partSummary(part)).toBe("1 glob, 2 roots");
+    });
+});
+
+describe("trimCrumbsToPart", () => {
+    const chain = ["ws", "engine", "fill", "step"].map((id) => ({ id }));
+
+    it("starts at the part and drops a single root", () => {
+        const out = trimCrumbsToPart(chain, { root_node_ids: ["engine"] });
+        expect(out.inPart).toBe(true);
+        expect(out.crumbs.map((c) => c.id)).toEqual(["fill", "step"]);
+    });
+
+    it("keeps the root crumb when the part has several roots", () => {
+        const out = trimCrumbsToPart(chain, { root_node_ids: ["engine", "other"] });
+        expect(out.crumbs.map((c) => c.id)).toEqual(["engine", "fill", "step"]);
+    });
+
+    it("is empty at the root itself and leaves outside pages alone", () => {
+        expect(trimCrumbsToPart(chain.slice(0, 2), { root_node_ids: ["engine"] })).toEqual({ crumbs: [], inPart: true });
+        const out = trimCrumbsToPart(chain.slice(0, 1), { root_node_ids: ["engine"] });
+        expect(out.inPart).toBe(false);
+        expect(out.crumbs).toHaveLength(1);
+    });
+
+    it("labels the part crumb", () => {
+        expect(partCrumbLabel({ name: "Template engine" })).toBe("Template engine (part)");
     });
 });

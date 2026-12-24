@@ -12,6 +12,7 @@ import { UIProvider } from "../components/ui-context";
 import { useParams, useLocation, useNavigate } from "react-router";
 import { getNode, subscribeEvents } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
+import { PartBanner } from "../components/part-banner";
 import ScreenSizeAlert from "../components/ScreenSizeAlert";
 import { ProposalReview } from "../components/proposal-review";
 import { RightRailStack, type RightRailFront } from "../components/right-rail-stack";
@@ -233,6 +234,9 @@ export default function Home() {
                             </div>
                         )}
                     </header>
+                    <div className="pointer-events-none absolute top-14 left-1/2 z-40 -translate-x-1/2">
+                        <PartBanner nodeId={nodeId} refreshKey={refreshKey} />
+                    </div>
                     <div className="relative min-h-0 flex-1">
                         <Sidebar
                             nodeId={nodeId}
