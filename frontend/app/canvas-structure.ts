@@ -113,12 +113,13 @@ export function straddledGroups(node: Rect, groups: Rect[], nodes: TreeNode[]): 
     return groups.filter((group) => !ok.has(group.id) && intersects(node, group)).map((group) => group.id);
 }
 
-export type SelectableNode = { id: string; selected?: boolean; parentId?: string };
+export type SelectableNode = { id: string; selected?: boolean; parentId?: string; type?: string };
 
 // Ids that can be grouped together: at least two selected nodes that share the same parent.
-// Returns [] otherwise (the server requires siblings; this keeps the toolbar honest).
+// Returns [] otherwise (the server requires siblings; this keeps the toolbar honest). Selected stubs
+// (links to nodes outside the level) are only there to move with the selection, never to group.
 export function groupableSelection(nodes: SelectableNode[]): string[] {
-    const selected = nodes.filter((node) => node.selected);
+    const selected = nodes.filter((node) => node.selected && node.type !== "external");
     if (selected.length < 2) return [];
     const parent = selected[0].parentId ?? "";
     if (selected.some((node) => (node.parentId ?? "") !== parent)) return [];
